@@ -4,8 +4,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.aicane.app.ble.BlePermissions
+import com.aicane.app.ble.CaneCommandDispatcher
 import com.aicane.app.domain.model.NavigationAction
 import com.aicane.app.domain.model.NavigationInstruction
 import com.aicane.app.domain.model.TurnType
@@ -35,6 +40,7 @@ class NavigationService : Service() {
     @Inject lateinit var updateStatusUseCase: UpdateSessionStatusUseCase
     @Inject lateinit var stateHolder: NavigationStateHolder
     @Inject lateinit var config: NavigationConfig
+    @Inject lateinit var caneCommandDispatcher: CaneCommandDispatcher
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var locationCallback: LocationCallback? = null
@@ -55,10 +61,24 @@ class NavigationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, buildNotification())
+        startForegroundCompat()
         actionCalculator.reset()
+        caneCommandDispatcher.startSession() // 목적지 변경 대응: 이전 진동을 STOP으로 정리
         startLocationUpdates()
         return START_STICKY
+    }
+
+    /**
+     * 위치 + (BLUETOOTH_CONNECT 권한이 있으면) 연결된 기기 타입으로 foreground 시작.
+     * Android 14+에서 권한 없이 connectedDevice 타입을 쓰면 SecurityException이 나므로 명시적으로 고른다.
+     */
+    private fun startForegroundCompat() {
+        var type = 0 // API 28 이하는 타입 없음
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            type = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (BlePermissions.hasConnect(this)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
     }
 
     private fun startLocationUpdates() {
@@ -81,6 +101,8 @@ class NavigationService : Service() {
                     distanceToNextTurn = guidance.distanceToNextTurn,
                 )
                 stateHolder.currentInstruction.value = instruction
+                // 지팡이 전송은 백엔드 업로드(네트워크 재시도 포함)를 기다리지 않도록 먼저 넘긴다. 내부적으로 비동기.
+                caneCommandDispatcher.onGuidance(guidance)
                 actionUploader.upload(instruction)
 
                 when (guidance.action) {
@@ -118,6 +140,7 @@ class NavigationService : Service() {
     }
 
     override fun onDestroy() {
+        caneCommandDispatcher.endSession() // 도착 · 취소 · 시스템 종료 모두 STOP (중복이면 생략)
         locationCallback?.let { locationCollector.stopUpdates(it) }
         serviceScope.cancel()
         super.onDestroy()

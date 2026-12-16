@@ -1,0 +1,30 @@
+package com.aicane.app.ble
+
+import java.util.UUID
+
+/** 임베디드(AI-Cane, Raspberry Pi) BLE GATT 규격과 앱 측 타이밍 상수. */
+object CaneBleSpec {
+    const val DEVICE_NAME = "AI-Cane"
+    val SERVICE_UUID: UUID = UUID.fromString("ac220001-b245-4530-9ca0-40b79f143002")
+    val CHARACTERISTIC_UUID: UUID = UUID.fromString("ac220002-b245-4530-9ca0-40b79f143002")
+
+    const val MAX_PAYLOAD_BYTES = 20
+    const val AUTH_CODE_LENGTH = 8
+
+    const val SCAN_TIMEOUT_MS = 10_000L
+    const val CONNECT_TIMEOUT_MS = 10_000L
+    const val GATT_OP_TIMEOUT_MS = 3_000L
+
+    /** Write 후 임베디드가 응답값을 갱신할 때까지 기다리는 시간. 임베디드 처리 시간 확인 후 조정. */
+    const val AUTH_READ_DELAY_MS = 300L
+    const val COMMAND_READ_DELAY_MS = 300L
+
+    /** 방향 명령 최소 전송 간격. */
+    const val MIN_COMMAND_INTERVAL_MS = 450L
+
+    /** 예기치 않은 연결 끊김 시 재연결 대기 시간(회차별). */
+    val RECONNECT_BACKOFF_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L)
+
+    fun isValidAuthCode(code: String): Boolean =
+        code.length == AUTH_CODE_LENGTH && code.all { it in '0'..'9' }
+}

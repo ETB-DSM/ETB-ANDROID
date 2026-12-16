@@ -22,12 +22,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aicane.app.domain.model.Destination
 import com.aicane.app.presentation.destination.DestinationListViewModel
+import com.aicane.app.ui.component.CaneStatusPill
 import com.aicane.app.ui.theme.*
 
 @Composable
 fun DestinationListScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToMypage: () -> Unit,
+    onNavigateToCaneConnect: () -> Unit,
     viewModel: DestinationListViewModel = hiltViewModel(),
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -92,6 +94,12 @@ fun DestinationListScreen(
                 }
             }
         }
+
+        CaneStatusPill(
+            state = uiState.caneState,
+            onClick = onNavigateToCaneConnect,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+        )
 
         when {
             uiState.isLoading -> {

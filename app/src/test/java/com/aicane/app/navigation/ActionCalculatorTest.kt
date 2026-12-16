@@ -99,6 +99,29 @@ class ActionCalculatorTest {
     }
 
     @Test
+    fun `같은 회전점은 준비와 회전 단계에서 같은 키를 갖고 다음 회전점은 다른 키를 갖는다`() {
+        val calculator = ActionCalculator()
+        val steps = buildSteps()
+        fun at(m: Double) = calculator.calculate(
+            lat = northOf(m), lng = lng,
+            steps = steps,
+            destLat = northOf(1000.0), destLng = lng,
+            destRadius = 30.0,
+        )
+
+        val prepare = at(194.0)
+        val turn = at(199.0)
+        val nextTurn = at(300.0)
+
+        assertEquals(NavigationAction.PREPARE_LEFT, prepare.action)
+        assertEquals(NavigationAction.LEFT, turn.action)
+        assertTrue(prepare.nextTurnKey != null)
+        assertEquals(prepare.nextTurnKey, turn.nextTurnKey)
+        assertEquals(TurnType.RIGHT, nextTurn.nextTurnType)
+        assertTrue(nextTurn.nextTurnKey != prepare.nextTurnKey)
+    }
+
+    @Test
     fun `마지막 회전 이후에는 다음 회전 정보가 없다`() {
         val calculator = ActionCalculator()
         val steps = buildSteps()

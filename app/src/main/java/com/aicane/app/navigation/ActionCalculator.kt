@@ -5,6 +5,7 @@ import com.aicane.app.domain.model.NavigationAction
 import com.aicane.app.domain.model.NavigationGuidance
 import com.aicane.app.domain.model.RouteStep
 import com.aicane.app.domain.model.TurnType
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.atan2
@@ -80,8 +81,12 @@ class ActionCalculator @Inject constructor() {
             }
             else -> NavigationAction.STRAIGHT
         }
-        return NavigationGuidance(action, distToDest, nextTurn.turnType, distToTurn)
+        return NavigationGuidance(action, distToDest, nextTurn.turnType, distToTurn, turnKey(nextTurn))
     }
+
+    /** 회전점 식별자. 재탐색으로 steps가 바뀌어도 같은 교차로면 같은 키가 되도록 좌표로 만든다. */
+    private fun turnKey(step: RouteStep): String =
+        String.format(Locale.US, "%.6f,%.6f", step.latitude, step.longitude)
 
     /** 현재 위치에서 경로를 따라 다음 회전점(nextTurnIdx)까지의 누적 거리(m). */
     private fun pathDistanceToTurn(

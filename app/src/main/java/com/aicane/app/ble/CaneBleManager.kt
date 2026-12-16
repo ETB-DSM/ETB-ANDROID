@@ -1,0 +1,423 @@
+package com.aicane.app.ble
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.os.Build
+import android.os.ParcelUuid
+import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.Executors
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val TAG = "CaneBle"
+private const val STATUS_LINK_LOST = -1
+
+/**
+ * 지팡이 BLE GATT Client.
+ *
+ * 스레드 모델: 연결 상태와 GATT 핸들은 전용 단일 스레드([dispatcher])에서만 변경한다.
+ * GATT 콜백(바인더 스레드)은 [scope]로 넘겨 직렬화하고, Write/Read 완료만 [CompletableDeferred]로 직접 전달한다.
+ * Android GATT는 한 번에 한 작업만 가능하므로 Write/Read는 [opMutex]로 직렬화한다.
+ */
+@SuppressLint("MissingPermission") // 모든 진입점에서 BlePermissions로 확인하고 SecurityException을 잡는다.
+@Singleton
+class CaneBleManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "cane-ble") }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    private val adapter: BluetoothAdapter?
+        get() = context.getSystemService(BluetoothManager::class.java)?.adapter
+
+    private val _state = MutableStateFlow<CaneConnectionState>(CaneConnectionState.Idle)
+    val state: StateFlow<CaneConnectionState> = _state.asStateFlow()
+
+    private val _scanResults = MutableStateFlow<List<ScannedCane>>(emptyList())
+    val scanResults: StateFlow<List<ScannedCane>> = _scanResults.asStateFlow()
+
+    /** 마지막 Read 결과. 연결이 끊기면 null. */
+    private val _lastResponse = MutableStateFlow<CaneResponse?>(null)
+    val lastResponse: StateFlow<CaneResponse?> = _lastResponse.asStateFlow()
+
+    val isBluetoothEnabled: Boolean get() = adapter?.isEnabled == true
+    val isReady: Boolean get() = _state.value is CaneConnectionState.Ready
+
+    // ---- 아래 필드는 dispatcher 스레드에서만 접근 ----
+    private var gatt: BluetoothGatt? = null
+    private var characteristic: BluetoothGattCharacteristic? = null
+    private var currentDevice: ScannedCane? = null
+    private var userRequestedDisconnect = false
+    private var reconnectJob: Job? = null
+    private var reconnectAttempt: CompletableDeferred<Boolean>? = null
+    private var scanTimeoutJob: Job? = null
+    private var isScanning = false
+
+    // ---- GATT 작업 ----
+    private val opMutex = Mutex()
+    @Volatile private var pendingWrite: CompletableDeferred<Int>? = null
+    @Volatile private var pendingRead: CompletableDeferred<ReadOutcome>? = null
+
+    private class ReadOutcome(val status: Int, val value: ByteArray?)
+
+    // =========================================================================
+    // 스캔
+    // =========================================================================
+
+    fun startScan() {
+        scope.launch {
+            if (!BlePermissions.hasAll(context)) return@launch
+            val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: return@launch
+            if (isScanning) stopScanInternal()
+
+            _scanResults.value = emptyList()
+            val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+            // 임베디드가 광고에 Service UUID를 넣는지 미확인 → 하드웨어 필터 없이 스캔하고 소프트웨어로 거른다.
+            val started = runCatching { scanner.startScan(null, settings, scanCallback) }
+                .onFailure { Log.w(TAG, "스캔 시작 실패", it) }
+                .isSuccess
+            if (!started) return@launch
+
+            isScanning = true
+            if (_state.value.isIdleLike()) _state.value = CaneConnectionState.Scanning
+            scanTimeoutJob = scope.launch {
+                delay(CaneBleSpec.SCAN_TIMEOUT_MS)
+                stopScanInternal()
+            }
+        }
+    }
+
+    fun stopScan() {
+        scope.launch { stopScanInternal() }
+    }
+
+    private fun stopScanInternal() {
+        if (!isScanning) return
+        isScanning = false
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = null
+        runCatching { adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
+        if (_state.value is CaneConnectionState.Scanning) _state.value = CaneConnectionState.Idle
+    }
+
+    private val scanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            scope.launch { onScanResultInternal(result) }
+        }
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+            scope.launch { results.forEach { onScanResultInternal(it) } }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            Log.w(TAG, "스캔 실패: $errorCode")
+            scope.launch { stopScanInternal() }
+        }
+    }
+
+    private fun onScanResultInternal(result: ScanResult) {
+        if (!isScanning) return
+        val name = result.scanRecord?.deviceName
+            ?: runCatching { result.device.name }.getOrNull()
+        val advertisesService = result.scanRecord?.serviceUuids
+            ?.contains(ParcelUuid(CaneBleSpec.SERVICE_UUID)) == true
+        if (name != CaneBleSpec.DEVICE_NAME && !advertisesService) return
+
+        val found = ScannedCane(
+            name = name ?: CaneBleSpec.DEVICE_NAME,
+            address = result.device.address,
+            rssi = result.rssi,
+        )
+        val others = _scanResults.value.filterNot { it.address == found.address }
+        _scanResults.value = (others + found).sortedByDescending { it.rssi }
+    }
+
+    // =========================================================================
+    // 연결 · 해제
+    // =========================================================================
+
+    fun connect(device: ScannedCane) {
+        scope.launch {
+            stopScanInternal()
+            cancelReconnect()
+            userRequestedDisconnect = false
+            currentDevice = device
+            _lastResponse.value = null
+            _state.value = CaneConnectionState.Connecting(device)
+            if (!openGatt(device)) _state.value = CaneConnectionState.Failed(FailReason.CONNECT_FAILED, device)
+        }
+    }
+
+    /** 사용자 요청 해제. 재연결하지 않는다. */
+    fun disconnect() {
+        scope.launch {
+            userRequestedDisconnect = true
+            cancelReconnect()
+            stopScanInternal()
+            closeGatt()
+            currentDevice = null
+            _lastResponse.value = null
+            _state.value = CaneConnectionState.Idle
+        }
+    }
+
+    /** 명령 응답이 LOCKED이면 호출. 인증 만료로 전환한다. */
+    fun onAuthExpired() {
+        scope.launch {
+            val ready = _state.value as? CaneConnectionState.Ready ?: return@launch
+            _state.value = CaneConnectionState.AwaitingAuth(ready.device, AuthReason.EXPIRED)
+        }
+    }
+
+    private fun openGatt(device: ScannedCane): Boolean {
+        closeGatt()
+        if (!BlePermissions.hasAll(context)) return false
+        val a = adapter?.takeIf { it.isEnabled } ?: return false
+        val remote = runCatching { a.getRemoteDevice(device.address) }.getOrNull() ?: return false
+        gatt = runCatching {
+            remote.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        }.onFailure { Log.w(TAG, "connectGatt 실패", it) }.getOrNull()
+        return gatt != null
+    }
+
+    private fun closeGatt() {
+        gatt?.let { g ->
+            runCatching { g.disconnect() }
+            runCatching { g.close() }
+        }
+        gatt = null
+        characteristic = null
+        failPendingOps()
+    }
+
+    private fun failPendingOps() {
+        pendingWrite?.complete(STATUS_LINK_LOST)
+        pendingRead?.complete(ReadOutcome(STATUS_LINK_LOST, null))
+    }
+
+    private fun cancelReconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempt?.complete(false)
+        reconnectAttempt = null
+    }
+
+    private val gattCallback = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            scope.launch { onConnectionStateChangeInternal(g, status, newState) }
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            scope.launch { onServicesDiscoveredInternal(g, status) }
+        }
+
+        override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) {
+            if (ch.uuid == CaneBleSpec.CHARACTERISTIC_UUID) pendingWrite?.complete(status)
+        }
+
+        // API 33+
+        override fun onCharacteristicRead(
+            g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray, status: Int,
+        ) {
+            if (ch.uuid == CaneBleSpec.CHARACTERISTIC_UUID) pendingRead?.complete(ReadOutcome(status, value))
+        }
+
+        // API 32 이하
+        @Deprecated("API 33부터 value 파라미터 버전 사용")
+        override fun onCharacteristicRead(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
+            @Suppress("DEPRECATION")
+            if (ch.uuid == CaneBleSpec.CHARACTERISTIC_UUID) pendingRead?.complete(ReadOutcome(status, ch.value))
+        }
+    }
+
+    private fun onConnectionStateChangeInternal(g: BluetoothGatt, status: Int, newState: Int) {
+        if (g !== gatt) {
+            // 이미 닫은 이전 연결의 늦은 콜백
+            runCatching { g.close() }
+            return
+        }
+        Log.d(TAG, "connection state=$newState status=$status")
+        if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+            val started = runCatching { g.discoverServices() }.getOrDefault(false)
+            if (!started) onLinkLost()
+        } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+            onLinkLost()
+        }
+    }
+
+    private fun onServicesDiscoveredInternal(g: BluetoothGatt, status: Int) {
+        if (g !== gatt) return
+        val device = currentDevice ?: return
+        val ch = if (status == BluetoothGatt.GATT_SUCCESS) {
+            g.getService(CaneBleSpec.SERVICE_UUID)?.getCharacteristic(CaneBleSpec.CHARACTERISTIC_UUID)
+        } else {
+            null
+        }
+        if (ch == null) {
+            Log.w(TAG, "서비스/Characteristic 없음 (status=$status)")
+            userRequestedDisconnect = true
+            cancelReconnect()
+            closeGatt()
+            _state.value = CaneConnectionState.Failed(FailReason.SERVICE_NOT_FOUND, device)
+            return
+        }
+        characteristic = ch
+        val attempt = reconnectAttempt
+        // 끊긴 뒤에는 지팡이 인증이 만료되므로 항상 인증부터 다시 받는다.
+        val reason = if (attempt != null) AuthReason.RECONNECTED else AuthReason.FIRST
+        _state.value = CaneConnectionState.AwaitingAuth(device, reason)
+        attempt?.complete(true)
+    }
+
+    private fun onLinkLost() {
+        val wasConnecting = _state.value is CaneConnectionState.Connecting
+        closeGatt()
+        _lastResponse.value = null
+        val device = currentDevice
+        when {
+            userRequestedDisconnect || device == null ->
+                _state.value = CaneConnectionState.Idle
+            reconnectAttempt != null ->
+                reconnectAttempt?.complete(false) // 재연결 루프가 다음 시도를 진행
+            wasConnecting ->
+                _state.value = CaneConnectionState.Failed(FailReason.CONNECT_FAILED, device)
+            else ->
+                startReconnect(device)
+        }
+    }
+
+    private fun startReconnect(device: ScannedCane) {
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            for ((index, backoff) in CaneBleSpec.RECONNECT_BACKOFF_MS.withIndex()) {
+                _state.value = CaneConnectionState.Reconnecting(device, index + 1)
+                delay(backoff)
+                val attempt = CompletableDeferred<Boolean>()
+                reconnectAttempt = attempt
+                val connected = openGatt(device) &&
+                    withTimeoutOrNull(CaneBleSpec.CONNECT_TIMEOUT_MS) { attempt.await() } == true
+                reconnectAttempt = null
+                if (connected) return@launch // onServicesDiscovered가 AwaitingAuth(RECONNECTED)로 전환했다.
+                closeGatt()
+            }
+            _state.value = CaneConnectionState.Failed(FailReason.RECONNECT_GAVE_UP, device)
+        }
+    }
+
+    // =========================================================================
+    // 인증 · 명령
+    // =========================================================================
+
+    suspend fun authenticate(code: String): AuthResult = withContext(dispatcher) {
+        if (!CaneBleSpec.isValidAuthCode(code)) return@withContext AuthResult.WRONG_CODE
+        val awaiting = _state.value as? CaneConnectionState.AwaitingAuth
+            ?: return@withContext AuthResult.NOT_CONNECTED
+        _state.value = CaneConnectionState.Authenticating(awaiting.device)
+
+        if (write(code) !is WriteResult.Success) {
+            if (_state.value is CaneConnectionState.Authenticating) _state.value = awaiting
+            return@withContext AuthResult.ERROR
+        }
+        delay(CaneBleSpec.AUTH_READ_DELAY_MS)
+        val response = readResponse()
+
+        // 인증 도중 연결이 끊겼으면 재연결 상태를 덮어쓰지 않는다.
+        if (_state.value !is CaneConnectionState.Authenticating) return@withContext AuthResult.NOT_CONNECTED
+        when (response) {
+            CaneResponse.Ready -> {
+                _state.value = CaneConnectionState.Ready(awaiting.device)
+                AuthResult.SUCCESS
+            }
+            CaneResponse.Locked -> {
+                _state.value = CaneConnectionState.AwaitingAuth(awaiting.device, AuthReason.WRONG_CODE)
+                AuthResult.WRONG_CODE
+            }
+            else -> {
+                _state.value = awaiting
+                AuthResult.ERROR
+            }
+        }
+    }
+
+    /** BLE 쓰기 성공 여부만 반환한다. 지팡이 처리 결과는 [readResponse]로 확인한다. */
+    suspend fun writeCommand(command: CaneCommand): WriteResult = write(command.wire)
+
+    private suspend fun write(text: String): WriteResult = withContext(dispatcher) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > CaneBleSpec.MAX_PAYLOAD_BYTES) return@withContext WriteResult.Failure(null)
+        opMutex.withLock {
+            val g = gatt
+            val ch = characteristic
+            if (g == null || ch == null) return@withLock WriteResult.Failure(null)
+
+            val deferred = CompletableDeferred<Int>()
+            pendingWrite = deferred
+            val started = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    g.writeCharacteristic(ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
+                        BluetoothStatusCodes.SUCCESS
+                } else {
+                    @Suppress("DEPRECATION")
+                    ch.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    @Suppress("DEPRECATION")
+                    ch.value = bytes
+                    @Suppress("DEPRECATION")
+                    g.writeCharacteristic(ch)
+                }
+            }.getOrDefault(false)
+            val status = if (started) withTimeoutOrNull(CaneBleSpec.GATT_OP_TIMEOUT_MS) { deferred.await() } else null
+            pendingWrite = null
+            if (status == BluetoothGatt.GATT_SUCCESS) WriteResult.Success else WriteResult.Failure(status)
+        }
+    }
+
+    /** Characteristic을 Read해 임베디드의 마지막 처리 상태를 반환한다. 실패 시 null. */
+    suspend fun readResponse(): CaneResponse? = withContext(dispatcher) {
+        opMutex.withLock {
+            val g = gatt
+            val ch = characteristic
+            if (g == null || ch == null) return@withLock null
+
+            val deferred = CompletableDeferred<ReadOutcome>()
+            pendingRead = deferred
+            val started = runCatching { g.readCharacteristic(ch) }.getOrDefault(false)
+            val outcome = if (started) withTimeoutOrNull(CaneBleSpec.GATT_OP_TIMEOUT_MS) { deferred.await() } else null
+            pendingRead = null
+            val value = outcome?.value
+            if (outcome?.status != BluetoothGatt.GATT_SUCCESS || value == null) return@withLock null
+            CaneResponse.parse(String(value, Charsets.UTF_8)).also { _lastResponse.value = it }
+        }
+    }
+
+    private fun CaneConnectionState.isIdleLike(): Boolean =
+        this is CaneConnectionState.Idle ||
+            this is CaneConnectionState.Scanning ||
+            this is CaneConnectionState.Failed
+}

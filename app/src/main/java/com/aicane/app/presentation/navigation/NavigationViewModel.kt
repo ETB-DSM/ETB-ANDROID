@@ -3,6 +3,10 @@ package com.aicane.app.presentation.navigation
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import com.aicane.app.ble.CaneBleManager
+import com.aicane.app.ble.CaneCommandDispatcher
+import com.aicane.app.ble.CaneConnectionState
+import com.aicane.app.ble.CommandResult
 import com.aicane.app.domain.model.DeviceStatus
 import com.aicane.app.domain.model.NavigationAction
 import com.aicane.app.domain.model.NavigationEndOutcome
@@ -47,12 +51,16 @@ class NavigationViewModel @Inject constructor(
     private val getDeviceStatusUseCase: GetDeviceStatusUseCase,
     private val stateHolder: NavigationStateHolder,
     private val config: NavigationConfig,
+    private val caneBleManager: CaneBleManager,
+    private val caneCommandDispatcher: CaneCommandDispatcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     data class UiState(
         val instruction: NavigationInstruction? = null,
         val deviceStatus: DeviceStatus? = null,
+        val caneState: CaneConnectionState = CaneConnectionState.Idle,
+        val caneResult: CommandResult? = null,
         val isLoading: Boolean = false,
         val errorMessage: String = "",
     )
@@ -63,7 +71,17 @@ class NavigationViewModel @Inject constructor(
     private val _events = Channel<NavigationEvent>()
     val events: Flow<NavigationEvent> = _events.receiveAsFlow()
 
+    // 지팡이 연결 화면에 다녀오면 화면이 다시 구성되며 startNavigation이 재호출된다.
+    // 서비스 · 위치 업데이트 · 상태 폴링이 중복 시작되지 않도록 ViewModel 수명 동안 한 번만 시작한다.
+    private var navigationStarted = false
+
     init {
+        viewModelScope.launch {
+            caneBleManager.state.collect { state -> _uiState.update { it.copy(caneState = state) } }
+        }
+        viewModelScope.launch {
+            caneCommandDispatcher.lastResult.collect { result -> _uiState.update { it.copy(caneResult = result) } }
+        }
         viewModelScope.launch {
             stateHolder.currentInstruction.collect { instruction ->
                 _uiState.update { it.copy(instruction = instruction, isLoading = false) }
@@ -76,6 +94,8 @@ class NavigationViewModel @Inject constructor(
 
     @SuppressLint("MissingPermission")
     fun startNavigation(sessionId: String, destLat: Double, destLng: Double, destRadius: Double) {
+        if (navigationStarted) return
+        navigationStarted = true
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = "") }
 
