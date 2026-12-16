@@ -54,30 +54,52 @@ class CaneCommandDispatcher @Inject constructor(
         }
     }
 
+    /**
+     * 길안내 세션 진행 여부. false면 [onGuidance]를 무시한다.
+     * 세션 종료 직후 아직 처리 중이던 위치 업데이트가 STOP 뒤에 방향 명령을 보내는 것을 막는다.
+     * 아래 함수들은 [policy] 락 안에서 상태 확인 · 결정 · 채널 전송을 한 번에 처리해 순서를 보장한다.
+     */
+    private var sessionActive = false
+
     /** 새 길안내 시작(목적지 변경 포함). 정책을 초기화하고 이전 진동을 STOP으로 정리한다. */
     fun startSession() {
-        synchronized(policy) { policy.reset() }
         _lastResult.value = null
-        directionChannel.tryReceive()
-        requestStop()
+        synchronized(policy) {
+            policy.reset()
+            sessionActive = true
+            if (policy.claimStop()) enqueueStopLocked()
+        }
     }
 
     fun onGuidance(guidance: NavigationGuidance) {
-        val command = synchronized(policy) { policy.decide(guidance) } ?: return
-        if (command == CaneCommand.STOP) {
-            stopChannel.trySend(Unit)
-        } else {
-            directionChannel.trySend(command)
+        synchronized(policy) {
+            if (!sessionActive) return
+            val command = policy.decide(guidance) ?: return
+            if (command == CaneCommand.STOP) {
+                // 도착: 이후 위치 업데이트는 무시한다.
+                sessionActive = false
+                enqueueStopLocked()
+            } else {
+                directionChannel.trySend(command)
+            }
         }
     }
 
     /** 길안내 종료 · 도착 · 서비스 종료. 직전 명령이 STOP이면 다시 보내지 않는다. */
     fun endSession() {
-        requestStop()
+        synchronized(policy) {
+            sessionActive = false
+            if (policy.claimStop()) enqueueStopLocked()
+        }
     }
 
-    private fun requestStop() {
-        if (synchronized(policy) { policy.claimStop() }) stopChannel.trySend(Unit)
+    /**
+     * STOP 이전에 쌓인 방향 명령은 여기서(=STOP을 넣는 시점에) 버린다.
+     * 전송 루프에서 버리면 STOP 이후에 들어온 새 세션의 명령까지 지울 수 있다.
+     */
+    private fun enqueueStopLocked() {
+        directionChannel.tryReceive()
+        stopChannel.trySend(Unit)
     }
 
     private suspend fun sendLoop() {
@@ -87,13 +109,13 @@ class CaneCommandDispatcher @Inject constructor(
                 stopChannel.onReceive { CaneCommand.STOP }
                 directionChannel.onReceive { it }
             }
-            // STOP 이전에 쌓인 방향 명령은 의미가 없다.
-            if (command == CaneCommand.STOP) directionChannel.tryReceive()
 
             val wait = CaneBleSpec.MIN_COMMAND_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastWriteAt)
             if (wait > 0) delay(wait)
 
-            // 대기 중 STOP이 오면 STOP 우선, 방향 명령이 새로 오면 최신 명령으로 교체.
+            // 대기 중 STOP이 오면 들고 있던 방향 명령(STOP 이전 것)은 버리고 STOP을 보낸다.
+            // 방향 명령이 새로 오면 최신 명령으로 교체한다.
+            // 들고 있는 명령이 STOP이면 그 뒤에 들어온 방향 명령은 다음 회차에 보낸다.
             if (command != CaneCommand.STOP) {
                 if (stopChannel.tryReceive().isSuccess) {
                     command = CaneCommand.STOP

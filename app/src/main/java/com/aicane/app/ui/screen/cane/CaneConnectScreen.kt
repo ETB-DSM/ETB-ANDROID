@@ -88,7 +88,9 @@ fun CaneConnectScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (!BlePermissions.hasAll(context)) permissionLauncher.launch(BlePermissions.required())
+        if (uiState.bleSupported && !BlePermissions.hasAll(context)) {
+            permissionLauncher.launch(BlePermissions.required())
+        }
     }
 
     // "다시 묻지 않음" 상태면 시스템 창이 뜨지 않으므로 앱 설정으로 보낸다.
@@ -103,6 +105,13 @@ fun CaneConnectScreen(
 
     val connection = uiState.connection
     when {
+        !uiState.bleSupported -> PrerequisiteContent(
+            onBack = onBack,
+            title = "지팡이 연결을 지원하지 않는 기기예요",
+            body = "이 휴대폰은 블루투스 저전력(BLE)을 지원하지 않아요. 지팡이 진동 없이 화면 안내로 길안내를 받을 수 있어요.",
+            buttonText = "돌아가기",
+            onClick = onBack,
+        )
         !uiState.hasPermission -> PrerequisiteContent(
             onBack = onBack,
             title = "블루투스 권한이 필요해요",
@@ -132,6 +141,8 @@ fun CaneConnectScreen(
             onBack = onBack,
             title = "연결 중…",
             body = "${connection.device.name} …${connection.device.shortAddress}",
+            secondaryText = "취소",
+            onSecondary = viewModel::disconnect,
         )
         connection is CaneConnectionState.Reconnecting -> ProgressContent(
             onBack = onBack,

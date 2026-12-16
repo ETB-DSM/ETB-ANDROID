@@ -26,6 +26,7 @@ class CaneConnectViewModel @Inject constructor(
 ) : ViewModel() {
 
     data class UiState(
+        val bleSupported: Boolean = true,
         val hasPermission: Boolean = false,
         val bluetoothEnabled: Boolean = false,
         /** Android 11 이하에서 위치 서비스가 켜져 있는지 (12+는 항상 true) */
@@ -38,10 +39,10 @@ class CaneConnectViewModel @Inject constructor(
         /** 인증 요청 자체가 실패했을 때 메시지 (틀린 번호는 AuthReason으로 표시) */
         val authError: String = "",
     ) {
-        val prerequisitesMet: Boolean get() = hasPermission && bluetoothEnabled && locationServiceOn
+        val prerequisitesMet: Boolean get() = bleSupported && hasPermission && bluetoothEnabled && locationServiceOn
     }
 
-    private val _uiState = MutableStateFlow(UiState())
+    private val _uiState = MutableStateFlow(UiState(bleSupported = bleManager.isBleSupported))
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     private var autoScanned = false
@@ -62,6 +63,7 @@ class CaneConnectViewModel @Inject constructor(
     fun refreshPrerequisites() {
         _uiState.update {
             it.copy(
+                bleSupported = bleManager.isBleSupported,
                 hasPermission = BlePermissions.hasAll(context),
                 bluetoothEnabled = bleManager.isBluetoothEnabled,
                 locationServiceOn = BlePermissions.isLocationServiceSatisfied(context),

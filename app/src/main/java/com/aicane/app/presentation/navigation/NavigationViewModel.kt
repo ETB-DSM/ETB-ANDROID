@@ -23,6 +23,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.android.gms.location.LocationServices
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -72,8 +73,10 @@ class NavigationViewModel @Inject constructor(
     val events: Flow<NavigationEvent> = _events.receiveAsFlow()
 
     // 지팡이 연결 화면에 다녀오면 화면이 다시 구성되며 startNavigation이 재호출된다.
-    // 서비스 · 위치 업데이트 · 상태 폴링이 중복 시작되지 않도록 ViewModel 수명 동안 한 번만 시작한다.
+    // 서비스 · 위치 업데이트가 중복 시작되지 않도록, 경로 조회가 진행 중이거나 성공했으면 다시 시작하지 않는다.
+    // 경로 조회가 실패하면 false로 되돌려 재진입 시 다시 시도할 수 있게 한다.
     private var navigationStarted = false
+    private var deviceStatusPollJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -119,16 +122,19 @@ class NavigationViewModel @Inject constructor(
                     context.startForegroundService(Intent(context, NavigationService::class.java))
                 }
                 .onFailure { error ->
+                    navigationStarted = false
                     _uiState.update {
                         it.copy(isLoading = false, errorMessage = error.message ?: "경로를 불러오지 못했습니다.")
                     }
                 }
         }
 
-        getPairedDeviceIdUseCase()?.let { deviceId -> pollDeviceStatus(deviceId) }
+        if (deviceStatusPollJob == null) {
+            deviceStatusPollJob = getPairedDeviceIdUseCase()?.let { deviceId -> pollDeviceStatus(deviceId) }
+        }
     }
 
-    private fun pollDeviceStatus(deviceId: String) {
+    private fun pollDeviceStatus(deviceId: String): Job =
         viewModelScope.launch {
             while (isActive) {
                 getDeviceStatusUseCase(deviceId)
@@ -136,7 +142,6 @@ class NavigationViewModel @Inject constructor(
                 delay(DEVICE_STATUS_POLL_MS)
             }
         }
-    }
 
     fun cancelNavigation(sessionId: String) {
         viewModelScope.launch {

@@ -140,9 +140,11 @@ class NavigationService : Service() {
     }
 
     override fun onDestroy() {
-        caneCommandDispatcher.endSession() // 도착 · 취소 · 시스템 종료 모두 STOP (중복이면 생략)
+        // 위치 업데이트를 먼저 멈춘 뒤 STOP을 보낸다. 이미 계산 중이던 업데이트는
+        // endSession 이후 dispatcher가 세션 종료 상태라 무시한다.
         locationCallback?.let { locationCollector.stopUpdates(it) }
         serviceScope.cancel()
+        caneCommandDispatcher.endSession() // 도착 · 취소 · 시스템 종료 모두 STOP (중복이면 생략)
         super.onDestroy()
     }
 
