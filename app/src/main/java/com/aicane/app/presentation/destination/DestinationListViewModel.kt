@@ -2,6 +2,8 @@ package com.aicane.app.presentation.destination
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aicane.app.ble.CaneBleManager
+import com.aicane.app.ble.CaneConnectionState
 import com.aicane.app.domain.model.Destination
 import com.aicane.app.domain.usecase.auth.GetUserInfoUseCase
 import com.aicane.app.domain.usecase.destination.DeleteDestinationUseCase
@@ -28,6 +30,7 @@ class DestinationListViewModel @Inject constructor(
     private val deleteDestinationUseCase: DeleteDestinationUseCase,
     private val createSessionUseCase: CreateSessionUseCase,
     private val getUserInfoUseCase: GetUserInfoUseCase,
+    caneBleManager: CaneBleManager,
 ) : ViewModel() {
 
     data class UiState(
@@ -36,6 +39,7 @@ class DestinationListViewModel @Inject constructor(
         val errorMessage: String = "",
         val destinationToDelete: Destination? = null,
         val userInitial: String = "?",
+        val caneState: CaneConnectionState = CaneConnectionState.Idle,
     )
 
     private val _uiState = MutableStateFlow(UiState())
@@ -48,6 +52,9 @@ class DestinationListViewModel @Inject constructor(
         val (name, _) = getUserInfoUseCase()
         val initial = name.trim().firstOrNull()?.toString() ?: "?"
         _uiState.update { it.copy(userInitial = initial) }
+        viewModelScope.launch {
+            caneBleManager.state.collect { state -> _uiState.update { it.copy(caneState = state) } }
+        }
     }
 
     fun loadDestinations() {

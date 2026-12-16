@@ -34,6 +34,7 @@ import com.aicane.app.ui.screen.SplashScreen
 import com.aicane.app.ui.screen.auth.LoginScreen
 import com.aicane.app.ui.screen.auth.SignupScreen
 import com.aicane.app.ui.screen.auth.VerifyScreen
+import com.aicane.app.ui.screen.cane.CaneConnectScreen
 import com.aicane.app.ui.screen.destination.DestinationListScreen
 import com.aicane.app.ui.screen.destination.DestinationRegScreen
 import com.aicane.app.ui.screen.destination.SearchScreen
@@ -201,6 +202,7 @@ fun NavGraph(
             DestinationListScreen(
                 onNavigateToSearch = { navController.navigate(Screen.Search.route) },
                 onNavigateToMypage = { navController.navigate(Screen.Mypage.route) },
+                onNavigateToCaneConnect = { navController.navigate(Screen.CaneConnect.route) },
                 viewModel = viewModel,
             )
         }
@@ -278,6 +280,7 @@ fun NavGraph(
                 destLng    = backStackEntry.arguments?.getFloat("destLng")?.toDouble() ?: 0.0,
                 destRadius = backStackEntry.arguments?.getFloat("destRadius")?.toDouble() ?: 30.0,
                 destName   = destName,
+                onNavigateToCaneConnect = { navController.navigate(Screen.CaneConnect.route) },
                 viewModel  = viewModel,
             )
         }
@@ -296,6 +299,9 @@ fun NavGraph(
                 outcome = outcome,
                 destination = backStackEntry.arguments?.getString("destName") ?: "목적지",
             )
+        }
+        composable(Screen.CaneConnect.route) {
+            CaneConnectScreen(onBack = { navController.popBackStack() })
         }
         composable(Screen.Mypage.route) {
             val viewModel: MypageViewModel = hiltViewModel()

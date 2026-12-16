@@ -43,4 +43,5 @@ sealed class Screen(val route: String) {
             "navigation_end?outcome=$outcome&destName=${android.net.Uri.encode(destName)}"
     }
     data object Mypage          : Screen("mypage")
+    data object CaneConnect     : Screen("cane_connect")
 }
