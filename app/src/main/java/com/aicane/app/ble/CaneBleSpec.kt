@@ -7,6 +7,10 @@ object CaneBleSpec {
     const val DEVICE_NAME = "AI-Cane"
     val SERVICE_UUID: UUID = UUID.fromString("ac220001-b245-4530-9ca0-40b79f143002")
     val CHARACTERISTIC_UUID: UUID = UUID.fromString("ac220002-b245-4530-9ca0-40b79f143002")
+    /** 충격(넘어짐) 상태. Notify 지원 여부는 properties로 판단한다. */
+    val IMPACT_CHARACTERISTIC_UUID: UUID = UUID.fromString("ac220005-b245-4530-9ca0-40b79f143002")
+    /** Client Characteristic Configuration Descriptor */
+    val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     const val MAX_PAYLOAD_BYTES = 20
     const val AUTH_CODE_LENGTH = 8
@@ -21,6 +25,9 @@ object CaneBleSpec {
 
     /** 방향 명령 최소 전송 간격. */
     const val MIN_COMMAND_INTERVAL_MS = 450L
+
+    /** 충격 Characteristic이 Notify를 지원하지 않을 때의 Read 폴링 간격. */
+    const val IMPACT_POLL_INTERVAL_MS = 1_000L
 
     /** 예기치 않은 연결 끊김 시 재연결 대기 시간(회차별). */
     val RECONNECT_BACKOFF_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L)
