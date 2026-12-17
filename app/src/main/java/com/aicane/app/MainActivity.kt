@@ -11,13 +11,19 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @javax.inject.Inject lateinit var sos: CaneSos
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        sos.watch(this)
         setContent {
             AiCaneTheme {
-                NavGraph()
+                androidx.compose.runtime.CompositionLocalProvider(LocalCaneSos provides sos) {
+                    NavGraph()
+                    SosDialog(sos)
+                }
             }
         }
     }

@@ -89,6 +89,7 @@ class CaneBleManager @Inject constructor(
     // ---- GATT 작업 ----
     private val opMutex = Mutex()
     @Volatile private var pendingWrite: CompletableDeferred<Int>? = null
+    @Volatile private var expectedRead = CaneBleSpec.CHARACTERISTIC_UUID
     @Volatile private var pendingRead: CompletableDeferred<ReadOutcome>? = null
 
     private class ReadOutcome(val status: Int, val value: ByteArray?)
@@ -266,7 +267,7 @@ class CaneBleManager @Inject constructor(
         override fun onCharacteristicRead(
             g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray, status: Int,
         ) {
-            if (g === gatt && ch.uuid == CaneBleSpec.CHARACTERISTIC_UUID) pendingRead?.complete(ReadOutcome(status, value))
+            if (g === gatt && ch.uuid == expectedRead) pendingRead?.complete(ReadOutcome(status, value))
         }
 
         // API 32 이하
@@ -274,7 +275,7 @@ class CaneBleManager @Inject constructor(
         override fun onCharacteristicRead(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
             @Suppress("DEPRECATION")
-            if (g === gatt && ch.uuid == CaneBleSpec.CHARACTERISTIC_UUID) pendingRead?.complete(ReadOutcome(status, ch.value))
+            if (g === gatt && ch.uuid == expectedRead) pendingRead?.complete(ReadOutcome(status, ch.value))
         }
     }
 
@@ -434,21 +435,35 @@ class CaneBleManager @Inject constructor(
     }
 
     /** Characteristic을 Read해 임베디드의 마지막 처리 상태를 반환한다. 실패 시 null. */
-    suspend fun readResponse(): CaneResponse? = withContext(dispatcher) {
-        opMutex.withLock {
-            val g = gatt
-            val ch = characteristic
-            if (g == null || ch == null) return@withLock null
+    suspend fun readResponse(): CaneResponse? =
+        readText(CaneBleSpec.CHARACTERISTIC_UUID)?.let { text ->
+            CaneResponse.parse(text).also { _lastResponse.value = it }
+        }
 
+    suspend fun readImpact(): String? {
+        if (!isReady) return null
+        return readText(java.util.UUID.fromString("ac220005-b245-4530-9ca0-40b79f143002"))
+    }
+
+    private suspend fun readText(id: java.util.UUID): String? = withContext(dispatcher) {
+        opMutex.withLock {
+            val g = gatt ?: return@withLock null
+            val ch = g.getService(CaneBleSpec.SERVICE_UUID)?.getCharacteristic(id)
+                ?: return@withLock null
             val deferred = CompletableDeferred<ReadOutcome>()
+            expectedRead = id
             pendingRead = deferred
-            val started = runCatching { g.readCharacteristic(ch) }.getOrDefault(false)
-            val outcome = if (started) withTimeoutOrNull(CaneBleSpec.GATT_OP_TIMEOUT_MS) { deferred.await() } else null
-            pendingRead = null
-            if (started && outcome == null) onOpTimeout(g)
-            val value = outcome?.value
-            if (outcome?.status != BluetoothGatt.GATT_SUCCESS || value == null) return@withLock null
-            CaneResponse.parse(String(value, Charsets.UTF_8)).also { _lastResponse.value = it }
+            try {
+                if (!runCatching { g.readCharacteristic(ch) }.getOrDefault(false)) return@withLock null
+                val outcome = withContext(kotlinx.coroutines.NonCancellable) {
+                    withTimeoutOrNull(CaneBleSpec.GATT_OP_TIMEOUT_MS) { deferred.await() }
+                }
+                if (outcome == null) onOpTimeout(g)
+                if (outcome?.status != BluetoothGatt.GATT_SUCCESS) return@withLock null
+                outcome.value?.toString(Charsets.UTF_8)
+            } finally {
+                pendingRead = null
+            }
         }
     }
 

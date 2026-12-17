@@ -575,6 +575,7 @@ private fun ReadyContent(
             }
             Spacer(Modifier.height(14.dp))
             FullWidthPillButton(text = "돌아가기", onClick = onBack)
+            com.aicane.app.SosOptions()
             FullWidthPillButton(text = "연결 해제", onClick = onDisconnect, variant = PillButtonVariant.Danger)
         }
         Spacer(Modifier.navigationBarsPadding())
