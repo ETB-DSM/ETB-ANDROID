@@ -10,6 +10,8 @@ import com.aicane.app.domain.usecase.device.DeleteDeviceUseCase
 import com.aicane.app.domain.usecase.device.GetDevicesUseCase
 import com.aicane.app.domain.usecase.guardian.DeleteGuardianUseCase
 import com.aicane.app.domain.usecase.guardian.GetGuardiansUseCase
+import com.aicane.app.domain.usecase.guardian.UpdateGuardianEmailUseCase
+import com.aicane.app.domain.validation.EmailValidator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +33,7 @@ class MypageViewModel @Inject constructor(
     private val getGuardiansUseCase: GetGuardiansUseCase,
     private val deleteDeviceUseCase: DeleteDeviceUseCase,
     private val deleteGuardianUseCase: DeleteGuardianUseCase,
+    private val updateGuardianEmailUseCase: UpdateGuardianEmailUseCase,
     private val logoutUseCase: LogoutUseCase,
     private val getUserInfoUseCase: GetUserInfoUseCase,
 ) : ViewModel() {
@@ -44,6 +47,9 @@ class MypageViewModel @Inject constructor(
         val errorMessage: String = "",
         val deviceToDelete: Device? = null,
         val guardianToDelete: Guardian? = null,
+        val guardianToEditEmail: Guardian? = null,
+        val emailEditError: String = "",
+        val isSavingEmail: Boolean = false,
     ) {
         // 최대 5개(백엔드 DEVICE_LIMIT_EXCEEDED / GUARDIAN_LIMIT_EXCEEDED 정책과 동일)
         val canAddDevice: Boolean get() = devices.size < 5
@@ -84,6 +90,43 @@ class MypageViewModel @Inject constructor(
     fun cancelDeleteDevice()                  { _uiState.update { it.copy(deviceToDelete = null) } }
     fun confirmDeleteGuardian(guardian: Guardian) { _uiState.update { it.copy(guardianToDelete = guardian) } }
     fun cancelDeleteGuardian()                { _uiState.update { it.copy(guardianToDelete = null) } }
+
+    fun startEditGuardianEmail(guardian: Guardian) {
+        _uiState.update { it.copy(guardianToEditEmail = guardian, emailEditError = "") }
+    }
+
+    fun cancelEditGuardianEmail() {
+        if (_uiState.value.isSavingEmail) return
+        _uiState.update { it.copy(guardianToEditEmail = null, emailEditError = "") }
+    }
+
+    /** 빈 값으로 저장하면 이메일을 삭제한다(SOS 메일 알림 해제). */
+    fun saveGuardianEmail(input: String) {
+        val state = _uiState.value
+        val guardian = state.guardianToEditEmail ?: return
+        if (state.isSavingEmail) return
+        val email = input.trim()
+        if (email.isNotEmpty() && !EmailValidator.isValid(email)) {
+            _uiState.update { it.copy(emailEditError = "이메일 형식이 올바르지 않습니다.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingEmail = true, emailEditError = "") }
+            updateGuardianEmailUseCase(guardian.guardianId, email)
+                .onSuccess { updated ->
+                    _uiState.update { s ->
+                        s.copy(
+                            guardians = s.guardians.map { if (it.guardianId == updated.guardianId) updated else it },
+                            guardianToEditEmail = null,
+                            isSavingEmail = false,
+                        )
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isSavingEmail = false, emailEditError = "이메일을 저장하지 못했습니다.") }
+                }
+        }
+    }
 
     fun deleteDevice() {
         val deviceId = _uiState.value.deviceToDelete?.deviceId ?: return

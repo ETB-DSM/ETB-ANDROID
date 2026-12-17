@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.aicane.app.domain.validation.EmailValidator
 import com.aicane.app.presentation.guardian.GuardianViewModel
 import com.aicane.app.ui.component.AiCaneTextField
 import com.aicane.app.ui.component.BackButton
@@ -25,6 +26,8 @@ fun GuardianScreen(
 ) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    val emailInvalid = email.isNotBlank() && !EmailValidator.isValid(email.trim())
 
     val uiState by viewModel.uiState.collectAsState()
 
@@ -73,13 +76,26 @@ fun GuardianScreen(
             errorMessage = uiState.errorMessage,
         )
 
+        Spacer(Modifier.height(16.dp))
+
+        AiCaneTextField(
+            value = email,
+            onValueChange = { email = it; viewModel.clearError() },
+            label = "이메일 (선택)",
+            placeholder = "guardian@example.com",
+            keyboardType = KeyboardType.Email,
+            isError = emailInvalid,
+            errorMessage = if (emailInvalid) "이메일 형식이 올바르지 않습니다." else "",
+            caption = "SOS가 발생하면 이 주소로 위치가 담긴 알림 메일을 보냅니다.",
+        )
+
         Spacer(Modifier.weight(1f))
 
         FullWidthPillButton(
             text = "보호자 등록",
-            onClick = { viewModel.register(name, phone) },
+            onClick = { viewModel.register(name, phone, email) },
             isLoading = uiState.isLoading,
-            enabled = name.isNotBlank() && phone.isNotBlank() && !uiState.isLoading,
+            enabled = name.isNotBlank() && phone.isNotBlank() && !emailInvalid && !uiState.isLoading,
         )
 
         if (!standalone) {

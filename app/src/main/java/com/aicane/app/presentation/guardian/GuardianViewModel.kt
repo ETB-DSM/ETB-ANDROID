@@ -34,10 +34,12 @@ class GuardianViewModel @Inject constructor(
     private val _events = Channel<GuardianEvent>()
     val events: Flow<GuardianEvent> = _events.receiveAsFlow()
 
-    fun register(name: String, phone: String) {
+    /** email은 선택. 형식 검사는 화면에서 끝낸 뒤 호출한다. 빈 값은 null로 보낸다. */
+    fun register(name: String, phone: String, email: String) {
+        val trimmedEmail = email.trim().ifBlank { null }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = "") }
-            registerGuardianUseCase(name, phone)
+            registerGuardianUseCase(name, phone, trimmedEmail)
                 .onSuccess { _events.send(GuardianEvent.Registered) }
                 .onFailure { error ->
                     _uiState.update { it.copy(isLoading = false, errorMessage = error.message ?: "보호자 등록에 실패했습니다.") }
