@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
@@ -21,6 +22,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -32,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 import java.util.concurrent.Executors
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -67,6 +70,10 @@ class CaneBleManager @Inject constructor(
     private val _lastResponse = MutableStateFlow<CaneResponse?>(null)
     val lastResponse: StateFlow<CaneResponse?> = _lastResponse.asStateFlow()
 
+    /** 마지막으로 받은 충격 값(Notify 또는 Read). 연결이 끊기면 null. */
+    private val _impact = MutableStateFlow<CaneImpact?>(null)
+    val impact: StateFlow<CaneImpact?> = _impact.asStateFlow()
+
     /** 이 기기가 BLE를 지원하는지. 미지원 기기에서도 앱(백엔드 길안내)은 동작해야 하므로 런타임에 확인한다. */
     val isBleSupported: Boolean
         get() = context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) && adapter != null
@@ -85,11 +92,15 @@ class CaneBleManager @Inject constructor(
     private var connectTimeoutJob: Job? = null
     private var scanTimeoutJob: Job? = null
     private var isScanning = false
+    /** 현재 GATT 연결에서 충격 Notify를 구독했는지. closeGatt()에서 초기화. */
+    @Volatile private var impactNotifying = false
 
     // ---- GATT 작업 ----
     private val opMutex = Mutex()
     @Volatile private var pendingWrite: CompletableDeferred<Int>? = null
+    @Volatile private var expectedRead = CaneBleSpec.CHARACTERISTIC_UUID
     @Volatile private var pendingRead: CompletableDeferred<ReadOutcome>? = null
+    @Volatile private var pendingDescriptorWrite: CompletableDeferred<Int>? = null
 
     private class ReadOutcome(val status: Int, val value: ByteArray?)
 
@@ -210,6 +221,8 @@ class CaneBleManager @Inject constructor(
     fun onAuthExpired() {
         scope.launch {
             val ready = _state.value as? CaneConnectionState.Ready ?: return@launch
+            // 같은 연결에서 재인증해도 이전 LOCKED가 다시 처리되지 않도록 비운다. Notify 구독(CCCD)은 연결 동안 유지된다.
+            _impact.value = null
             _state.value = CaneConnectionState.AwaitingAuth(ready.device, AuthReason.EXPIRED)
         }
     }
@@ -232,12 +245,15 @@ class CaneBleManager @Inject constructor(
         }
         gatt = null
         characteristic = null
+        impactNotifying = false
+        _impact.value = null
         failPendingOps()
     }
 
     private fun failPendingOps() {
         pendingWrite?.complete(STATUS_LINK_LOST)
         pendingRead?.complete(ReadOutcome(STATUS_LINK_LOST, null))
+        pendingDescriptorWrite?.complete(STATUS_LINK_LOST)
     }
 
     private fun cancelReconnect() {
@@ -266,7 +282,7 @@ class CaneBleManager @Inject constructor(
         override fun onCharacteristicRead(
             g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray, status: Int,
         ) {
-            if (g === gatt && ch.uuid == CaneBleSpec.CHARACTERISTIC_UUID) pendingRead?.complete(ReadOutcome(status, value))
+            if (g === gatt && ch.uuid == expectedRead) pendingRead?.complete(ReadOutcome(status, value))
         }
 
         // API 32 이하
@@ -274,8 +290,30 @@ class CaneBleManager @Inject constructor(
         override fun onCharacteristicRead(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
             @Suppress("DEPRECATION")
-            if (g === gatt && ch.uuid == CaneBleSpec.CHARACTERISTIC_UUID) pendingRead?.complete(ReadOutcome(status, ch.value))
+            if (g === gatt && ch.uuid == expectedRead) pendingRead?.complete(ReadOutcome(status, ch.value))
         }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            if (g === gatt && descriptor.uuid == CaneBleSpec.CCCD_UUID) pendingDescriptorWrite?.complete(status)
+        }
+
+        // API 33+
+        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) {
+            onImpactChanged(g, ch.uuid, value)
+        }
+
+        // API 32 이하
+        @Deprecated("API 33부터 value 파라미터 버전 사용")
+        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
+            @Suppress("DEPRECATION")
+            onImpactChanged(g, ch.uuid, ch.value)
+        }
+    }
+
+    private fun onImpactChanged(g: BluetoothGatt, uuid: UUID, value: ByteArray?) {
+        if (g !== gatt || uuid != CaneBleSpec.IMPACT_CHARACTERISTIC_UUID || value == null) return
+        _impact.value = CaneImpact.parse(value.toString(Charsets.UTF_8))
     }
 
     private fun onConnectionStateChangeInternal(g: BluetoothGatt, status: Int, newState: Int) {
@@ -434,21 +472,85 @@ class CaneBleManager @Inject constructor(
     }
 
     /** Characteristic을 Read해 임베디드의 마지막 처리 상태를 반환한다. 실패 시 null. */
-    suspend fun readResponse(): CaneResponse? = withContext(dispatcher) {
-        opMutex.withLock {
-            val g = gatt
-            val ch = characteristic
-            if (g == null || ch == null) return@withLock null
+    suspend fun readResponse(): CaneResponse? =
+        readText(CaneBleSpec.CHARACTERISTIC_UUID)?.let { text ->
+            CaneResponse.parse(text).also { _lastResponse.value = it }
+        }
 
+    /** 충격 Characteristic을 한 번 Read한다(초기값 · Notify 미지원 시 폴링). 결과는 [impact]에도 반영. 실패 시 null. */
+    suspend fun readImpact(): CaneImpact? {
+        if (!isReady) return null
+        return readText(CaneBleSpec.IMPACT_CHARACTERISTIC_UUID)
+            ?.let(CaneImpact::parse)
+            ?.also { _impact.value = it }
+    }
+
+    /**
+     * 충격 Characteristic의 Notify(또는 Indicate)를 구독한다. 이미 구독 중이면 true.
+     * Characteristic이 없거나 Notify/Indicate를 지원하지 않거나 CCCD 쓰기에 실패하면 false → 호출자는 Read 폴링으로 대체한다.
+     */
+    suspend fun enableImpactNotify(): Boolean = withContext(dispatcher) {
+        if (!isReady) return@withContext false
+        opMutex.withLock {
+            if (impactNotifying) return@withLock true
+            val g = gatt ?: return@withLock false
+            val ch = g.getService(CaneBleSpec.SERVICE_UUID)
+                ?.getCharacteristic(CaneBleSpec.IMPACT_CHARACTERISTIC_UUID)
+                ?: return@withLock false
+            val cccd = ch.getDescriptor(CaneBleSpec.CCCD_UUID) ?: return@withLock false
+            val value = when {
+                ch.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0 ->
+                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                ch.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0 ->
+                    BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                else -> return@withLock false
+            }
+            if (!runCatching { g.setCharacteristicNotification(ch, true) }.getOrDefault(false)) return@withLock false
+
+            val deferred = CompletableDeferred<Int>()
+            pendingDescriptorWrite = deferred
+            try {
+                val started = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        g.writeDescriptor(cccd, value) == BluetoothStatusCodes.SUCCESS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cccd.value = value
+                        @Suppress("DEPRECATION")
+                        g.writeDescriptor(cccd)
+                    }
+                }.getOrDefault(false)
+                if (!started) return@withLock false
+                val status = withContext(NonCancellable) {
+                    withTimeoutOrNull(CaneBleSpec.GATT_OP_TIMEOUT_MS) { deferred.await() }
+                }
+                if (status == null) onOpTimeout(g)
+                (status == BluetoothGatt.GATT_SUCCESS && g === gatt).also { impactNotifying = it }
+            } finally {
+                pendingDescriptorWrite = null
+            }
+        }
+    }
+
+    private suspend fun readText(id: UUID): String? = withContext(dispatcher) {
+        opMutex.withLock {
+            val g = gatt ?: return@withLock null
+            val ch = g.getService(CaneBleSpec.SERVICE_UUID)?.getCharacteristic(id)
+                ?: return@withLock null
             val deferred = CompletableDeferred<ReadOutcome>()
+            expectedRead = id
             pendingRead = deferred
-            val started = runCatching { g.readCharacteristic(ch) }.getOrDefault(false)
-            val outcome = if (started) withTimeoutOrNull(CaneBleSpec.GATT_OP_TIMEOUT_MS) { deferred.await() } else null
-            pendingRead = null
-            if (started && outcome == null) onOpTimeout(g)
-            val value = outcome?.value
-            if (outcome?.status != BluetoothGatt.GATT_SUCCESS || value == null) return@withLock null
-            CaneResponse.parse(String(value, Charsets.UTF_8)).also { _lastResponse.value = it }
+            try {
+                if (!runCatching { g.readCharacteristic(ch) }.getOrDefault(false)) return@withLock null
+                val outcome = withContext(NonCancellable) {
+                    withTimeoutOrNull(CaneBleSpec.GATT_OP_TIMEOUT_MS) { deferred.await() }
+                }
+                if (outcome == null) onOpTimeout(g)
+                if (outcome?.status != BluetoothGatt.GATT_SUCCESS) return@withLock null
+                outcome.value?.toString(Charsets.UTF_8)
+            } finally {
+                pendingRead = null
+            }
         }
     }
 
