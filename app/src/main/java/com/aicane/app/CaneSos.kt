@@ -240,7 +240,7 @@ class CaneSos @Inject constructor(
                         }
                         response.body()?.close()
                         response.errorBody()?.close()
-                        if (response.code() == 201) "서버에 SOS를 기록했습니다."
+                        if (response.code() == 201) "서버에 SOS를 기록했습니다. 이메일이 등록된 보호자에게 알림 메일이 발송됩니다."
                         else "서버 기록 미확인 (HTTP " + response.code() + ")."
                     }
                 }
