@@ -8,18 +8,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aicane.app.domain.model.Device
 import com.aicane.app.domain.model.Guardian
 import com.aicane.app.presentation.mypage.MypageViewModel
+import com.aicane.app.ui.component.AiCaneTextField
 import com.aicane.app.ui.component.BackButton
 import com.aicane.app.ui.component.FullWidthPillButton
 import com.aicane.app.ui.component.PillButtonVariant
@@ -41,6 +45,16 @@ fun MypageScreen(
             message = "삭제한 기기는 복구할 수 없어요.",
             onConfirm = { viewModel.deleteDevice() },
             onDismiss = { viewModel.cancelDeleteDevice() },
+        )
+    }
+
+    uiState.guardianToEditEmail?.let { guardian ->
+        GuardianEmailDialog(
+            guardian = guardian,
+            errorMessage = uiState.emailEditError,
+            isSaving = uiState.isSavingEmail,
+            onSave = { viewModel.saveGuardianEmail(it) },
+            onDismiss = { viewModel.cancelEditGuardianEmail() },
         )
     }
 
@@ -153,7 +167,11 @@ fun MypageScreen(
                     onAdd = onNavigateToAddGuardian,
                 ) {
                     uiState.guardians.forEach { guardian ->
-                        GuardianRow(guardian = guardian, onDelete = { viewModel.confirmDeleteGuardian(guardian) })
+                        GuardianRow(
+                            guardian = guardian,
+                            onEditEmail = { viewModel.startEditGuardianEmail(guardian) },
+                            onDelete = { viewModel.confirmDeleteGuardian(guardian) },
+                        )
                     }
                 }
 
@@ -239,24 +257,85 @@ private fun DeviceRow(device: Device, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun GuardianRow(guardian: Guardian, onDelete: () -> Unit) {
+private fun GuardianRow(guardian: Guardian, onEditEmail: () -> Unit, onDelete: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(text = guardian.name, style = BodyMdStrong, color = Ink)
             Spacer(Modifier.height(2.dp))
             Text(text = guardian.phone, style = Caption, color = TextMute)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = guardian.email ?: "이메일 미등록 · SOS 메일 알림 없음",
+                style = Caption,
+                color = TextMute,
+            )
         }
-        Text(
-            text = "삭제",
-            style = BodySm,
-            color = Error,
-            modifier = Modifier.clickable { onDelete() },
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(
+                text = "이메일",
+                style = BodySm,
+                color = Ink,
+                modifier = Modifier.clickable { onEditEmail() },
+            )
+            Text(
+                text = "삭제",
+                style = BodySm,
+                color = Error,
+                modifier = Modifier.clickable { onDelete() },
+            )
+        }
     }
+}
+
+@Composable
+private fun GuardianEmailDialog(
+    guardian: Guardian,
+    errorMessage: String,
+    isSaving: Boolean,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var email by remember(guardian.guardianId) { mutableStateOf(guardian.email.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Canvas,
+        title = {
+            Text(text = "\"${guardian.name}\" 보호자 이메일", style = BodyMdStrong, color = Ink)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "SOS가 발생하면 이 주소로 알림 메일을 보냅니다. 비우고 저장하면 알림을 받지 않습니다.",
+                    style = BodySm,
+                    color = TextBody,
+                )
+                AiCaneTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = "",
+                    placeholder = "guardian@example.com",
+                    keyboardType = KeyboardType.Email,
+                    isError = errorMessage.isNotEmpty(),
+                    errorMessage = errorMessage,
+                    enabled = !isSaving,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(email) }, enabled = !isSaving) {
+                Text(text = "저장", style = BodySmStrong, color = Ink)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text(text = "취소", style = BodySm, color = TextBody)
+            }
+        },
+    )
 }
 
 @Composable

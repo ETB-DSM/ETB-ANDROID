@@ -7,4 +7,5 @@ data class GuardianResponse(
     val guardianId: String,
     val name: String,
     val phone: String,
+    val email: String? = null,
 )
