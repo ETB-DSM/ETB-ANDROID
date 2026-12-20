@@ -7,9 +7,8 @@ sealed class Screen(val route: String) {
     data object Verify          : Screen("verify?email={email}") {
         fun createRoute(email: String) = "verify?email=${android.net.Uri.encode(email)}"
     }
-    data object Device          : Screen("device?standalone={standalone}") {
-        fun createRoute(standalone: Boolean = false) = "device?standalone=$standalone"
-    }
+    /** 온보딩 1단계: 지팡이 BLE 연결 (건너뛰기 가능) */
+    data object OnboardingCane  : Screen("onboarding_cane")
     data object Guardian        : Screen("guardian?standalone={standalone}") {
         fun createRoute(standalone: Boolean = false) = "guardian?standalone=$standalone"
     }

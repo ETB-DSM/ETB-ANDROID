@@ -2,13 +2,12 @@ package com.aicane.app.presentation.mypage
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.aicane.app.domain.model.Device
+import com.aicane.app.ble.CaneBleManager
+import com.aicane.app.ble.CaneConnectionState
 import com.aicane.app.domain.model.Guardian
 import com.aicane.app.domain.usecase.auth.GetUserInfoUseCase
 import com.aicane.app.domain.usecase.auth.LogoutUseCase
 import com.aicane.app.domain.usecase.auth.RefreshUserInfoUseCase
-import com.aicane.app.domain.usecase.device.DeleteDeviceUseCase
-import com.aicane.app.domain.usecase.device.GetDevicesUseCase
 import com.aicane.app.domain.usecase.guardian.DeleteGuardianUseCase
 import com.aicane.app.domain.usecase.guardian.GetGuardiansUseCase
 import com.aicane.app.domain.usecase.guardian.UpdateGuardianEmailUseCase
@@ -30,31 +29,27 @@ sealed class MypageEvent {
 
 @HiltViewModel
 class MypageViewModel @Inject constructor(
-    private val getDevicesUseCase: GetDevicesUseCase,
     private val getGuardiansUseCase: GetGuardiansUseCase,
-    private val deleteDeviceUseCase: DeleteDeviceUseCase,
     private val deleteGuardianUseCase: DeleteGuardianUseCase,
     private val updateGuardianEmailUseCase: UpdateGuardianEmailUseCase,
     private val logoutUseCase: LogoutUseCase,
     private val getUserInfoUseCase: GetUserInfoUseCase,
     private val refreshUserInfoUseCase: RefreshUserInfoUseCase,
+    private val caneBleManager: CaneBleManager,
 ) : ViewModel() {
 
     data class UiState(
         val userName: String = "",
         val userEmail: String = "",
-        val devices: List<Device> = emptyList(),
         val guardians: List<Guardian> = emptyList(),
         val isLoading: Boolean = false,
         val errorMessage: String = "",
-        val deviceToDelete: Device? = null,
         val guardianToDelete: Guardian? = null,
         val guardianToEditEmail: Guardian? = null,
         val emailEditError: String = "",
         val isSavingEmail: Boolean = false,
     ) {
-        // 최대 5개(백엔드 DEVICE_LIMIT_EXCEEDED / GUARDIAN_LIMIT_EXCEEDED 정책과 동일)
-        val canAddDevice: Boolean get() = devices.size < 5
+        // 최대 5명(백엔드 GUARDIAN_LIMIT_EXCEEDED 정책과 동일)
         val canAddGuardian: Boolean get() = guardians.size < 5
     }
 
@@ -81,13 +76,11 @@ class MypageViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = "") }
 
-            val deviceResult   = getDevicesUseCase()
             val guardianResult = getGuardiansUseCase()
 
-            val error = deviceResult.exceptionOrNull() ?: guardianResult.exceptionOrNull()
+            val error = guardianResult.exceptionOrNull()
             _uiState.update {
                 it.copy(
-                    devices      = deviceResult.getOrNull() ?: it.devices,
                     guardians    = guardianResult.getOrNull() ?: it.guardians,
                     isLoading    = false,
                     errorMessage = if (error != null) "정보를 불러오지 못했습니다." else "",
@@ -96,8 +89,6 @@ class MypageViewModel @Inject constructor(
         }
     }
 
-    fun confirmDeleteDevice(device: Device)   { _uiState.update { it.copy(deviceToDelete = device) } }
-    fun cancelDeleteDevice()                  { _uiState.update { it.copy(deviceToDelete = null) } }
     fun confirmDeleteGuardian(guardian: Guardian) { _uiState.update { it.copy(guardianToDelete = guardian) } }
     fun cancelDeleteGuardian()                { _uiState.update { it.copy(guardianToDelete = null) } }
 
@@ -138,17 +129,10 @@ class MypageViewModel @Inject constructor(
         }
     }
 
-    fun deleteDevice() {
-        val deviceId = _uiState.value.deviceToDelete?.deviceId ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(deviceToDelete = null) }
-            deleteDeviceUseCase(deviceId)
-                .onSuccess { load() }
-                .onFailure { error ->
-                    _uiState.update { it.copy(errorMessage = error.message ?: "삭제에 실패했습니다.") }
-                }
-        }
-    }
+    /** 지팡이 BLE 연결 상태. 지팡이는 서버에 등록하지 않고 BLE 연결로만 다룬다. */
+    val caneState: StateFlow<CaneConnectionState> = caneBleManager.state
+
+    fun disconnectCane() = caneBleManager.disconnect()
 
     fun deleteGuardian() {
         val guardianId = _uiState.value.guardianToDelete?.guardianId ?: return

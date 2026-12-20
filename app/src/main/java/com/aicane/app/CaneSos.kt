@@ -26,7 +26,7 @@ import com.aicane.app.ble.CaneImpact
 import com.aicane.app.data.remote.interceptor.RetryInterceptor
 import com.aicane.app.di.qualifier.AppClient
 import com.aicane.app.domain.model.Guardian
-import com.aicane.app.domain.usecase.device.GetPairedDeviceIdUseCase
+import com.aicane.app.domain.usecase.auth.GetCurrentUserIdUseCase
 import com.aicane.app.domain.usecase.guardian.GetGuardiansUseCase
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -44,7 +44,10 @@ import retrofit2.Retrofit
 import retrofit2.http.*
 
 @Serializable
-data class SosBody(val deviceId: String, val eventType: String, val latitude: Double, val longitude: Double)
+data class SosBody(val eventType: String, val latitude: Double, val longitude: Double)
+
+/** 팝업이 뜬 시점의 계정과 지금 계정이 같은지. 로그아웃 상태(null)는 같지 않은 것으로 본다. */
+internal fun sameAccount(atAlert: String?, now: String?): Boolean = atAlert != null && atAlert == now
 
 interface SosApi {
     @POST("api/v1/sos")
@@ -69,7 +72,7 @@ fun SosOptions() {
 class CaneSos @Inject constructor(
     @ApplicationContext private val context: Context,
     private val ble: CaneBleManager,
-    private val deviceId: GetPairedDeviceIdUseCase,
+    private val currentUserId: GetCurrentUserIdUseCase,
     private val guardians: GetGuardiansUseCase,
     @AppClient retrofit: Retrofit,
     @AppClient client: OkHttpClient,
@@ -100,7 +103,8 @@ class CaneSos @Inject constructor(
     var busy by mutableStateOf(false)
         private set
     private var coordinates = ""
-    private var accountDevice: String? = null
+    /** 팝업이 뜬 시점의 계정. 그 사이 로그아웃·계정 변경이 있으면 기록·연락처 표시를 하지 않는다. */
+    private var alertAccount: String? = null
     private var deadline = 0L
 
     /** Notify 구독에 성공했는지. false면 Read 폴링 결과로 연결 여부를 판단한다. */
@@ -171,7 +175,7 @@ class CaneSos @Inject constructor(
         result = ""
         contacts = emptyList()
         coordinates = ""
-        accountDevice = deviceId()
+        alertAccount = currentUserId()
         alert = key
         deadline = SystemClock.elapsedRealtime() + AUTO_RECORD_DELAY_MS
         seconds = if (armed || impact is CaneImpact.Test) (AUTO_RECORD_DELAY_MS / 1000).toInt() else 0
@@ -225,18 +229,18 @@ class CaneSos @Inject constructor(
                 val requestEvent = alert
                 launch {
                     val list = runCatching { withTimeout(9000L) { guardians().getOrThrow() } }.getOrNull()
-                    if (alert == requestEvent && accountDevice == deviceId()) contacts = list.orEmpty().filter { it.phone.isNotBlank() }
+                    if (alert == requestEvent && sameAccount(alertAccount, currentUserId())) contacts = list.orEmpty().filter { it.phone.isNotBlank() }
                 }
                 val loc = runCatching { locate() }.getOrNull()
                 if (loc != null) coordinates = " 현재 위치 https://maps.google.com/?q=" + loc.latitude + "," + loc.longitude
-                val id = accountDevice
+                val account = alertAccount
                 result = when {
-                    id != deviceId() -> "등록 기기가 변경되어 기록하지 않았습니다."
-                    id.isNullOrBlank() -> "서버에 등록된 지팡이가 없어 기록하지 못했습니다."
+                    account == null -> "로그인 상태가 아니어서 기록하지 못했습니다."
+                    !sameAccount(account, currentUserId()) -> "계정이 바뀌어 기록하지 않았습니다."
                     loc == null -> "현재 위치를 얻지 못해 기록하지 못했습니다."
                     else -> {
                         val response = withTimeout(12000L) {
-                            api.record(SosBody(id, if (automatic) EVENT_AUTO else EVENT_CONFIRMED, loc.latitude, loc.longitude))
+                            api.record(SosBody(if (automatic) EVENT_AUTO else EVENT_CONFIRMED, loc.latitude, loc.longitude))
                         }
                         response.body()?.close()
                         response.errorBody()?.close()
@@ -254,9 +258,9 @@ class CaneSos @Inject constructor(
 
     fun compose(context: Context, phone: String) {
         if (!alert.startsWith("FALL:")) return
-        if (phone.isNotEmpty() && deviceId() != accountDevice) {
+        if (phone.isNotEmpty() && !sameAccount(alertAccount, currentUserId())) {
             contacts = emptyList()
-            result = "계정 또는 등록 기기가 바뀌었습니다. 번호를 직접 확인하세요."
+            result = "계정이 바뀌었습니다. 번호를 직접 확인하세요."
             return
         }
         val intent = Intent(Intent.ACTION_SENDTO, if (phone.isEmpty()) Uri.parse("smsto:") else Uri.fromParts("smsto", phone, null))

@@ -1,7 +1,6 @@
 package com.aicane.app.data.repository
 
 import android.util.Log
-import com.aicane.app.data.local.TokenStorage
 import com.aicane.app.data.remote.api.NavigationApi
 import com.aicane.app.data.remote.api.TmapPedestrianApi
 import com.aicane.app.data.remote.dto.navigation.CreateInstructionRequest
@@ -23,13 +22,9 @@ import javax.inject.Singleton
 class NavigationRepositoryImpl @Inject constructor(
     private val navigationApi: NavigationApi,
     private val tmapPedestrianApi: TmapPedestrianApi,
-    private val tokenStorage: TokenStorage,
 ) : NavigationRepository {
 
     override suspend fun createSession(destinationId: String): Result<NavigationSession> = runCatching {
-        if (tokenStorage.deviceId == null) {
-            throw IllegalStateException("등록된 지팡이가 없어 길안내를 시작할 수 없습니다.")
-        }
         val response = navigationApi.createSession(CreateSessionRequest(destinationId))
         NavigationSession(response.sessionId)
     }

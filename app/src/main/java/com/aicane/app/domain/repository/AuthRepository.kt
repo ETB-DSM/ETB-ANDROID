@@ -10,4 +10,8 @@ interface AuthRepository {
     fun getUserInfo(): Pair<String, String>  // (name, email)
     /** 서버(GET /users/me)에서 받아 로컬에 저장한 뒤 (name, email) 반환 */
     suspend fun refreshUserInfo(): Result<Pair<String, String>>
+    /** 현재 계정의 온보딩 완료 표시 */
+    fun completeOnboarding()
+    /** 로그인한 계정의 사용자 ID(JWT sub). 로그아웃 상태면 null */
+    fun currentUserId(): String?
 }

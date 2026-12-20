@@ -9,7 +9,7 @@ Apply the design system defined in `DESIGN.md` to all screens.
 
 AI-Cane is a smart cane companion app for visually impaired users.
 The app is operated primarily by the user (visually impaired) or their guardian to:
-- Register an account and pair a smart cane device (Orange Pi)
+- Register an account and connect the smart cane over BLE (no server device registration)
 - Register destinations with OCR target text for the cane to identify
 - Start walking navigation — the app calculates direction actions and sends them to the cane, which gives vibration feedback
 
@@ -93,17 +93,14 @@ before popping the screen.
 
 ---
 
-### 5. Device Registration Screen
+### 5. Cane Connect (Onboarding Step 1) — 2026-12-20
 
-**Purpose**: Pair the AI-Cane Orange Pi device by entering its device ID.
+**Purpose**: Connect the AI-Cane over BLE. There is no server device registration (the cane talks only to the phone).
 
-**Layout** (white background):
-- Progress indicator: Step 1 of 2 (two dots, active dot black)
-- Headline: "디바이스 등록" in `display-md`
-- Sub-text: "AI-Cane 지팡이의 Device ID를 입력해주세요." in `body-md`
-- Device ID input (`text-input`, full-width, placeholder: "예: aicane-0001")
-- Primary CTA: "등록하기" (`button-primary`, full-width pill)
-- If devices already registered: show list as `card-soft-tinted` cards with device name + "선택" pill button per row
+**Layout**: The Cane Connect screen (scan → select → 8-digit auth → connected) in onboarding mode:
+- Progress indicator: Step 1 of 2 instead of the back button
+- Bottom subtle pill "나중에 연결" on every pre-connection state (skips to Guardian)
+- When connected, the "돌아가기" button becomes "다음" (to Guardian) and the back button is hidden
 
 ---
 
@@ -180,17 +177,17 @@ before popping the screen.
 
 ### 10. Mypage Screen
 
-**Purpose**: View profile, manage registered devices and guardians.
+**Purpose**: View profile, the BLE-connected cane, and guardians.
 
 **Layout**:
 - **Top band** — black (`hero-band-dark`), fixed height:
   - Back arrow (48dp circle, `black-elevated` #282828 background, white icon)
   - "마이페이지" label in `body-sm` muted white
   - Avatar circle (60dp, white border 3px) showing name initial + name + email
-  - Device chip + Guardian chip (`category-button` style, `black-elevated` background)
+  - Cane chip ("지팡이 연결됨"/"지팡이 미연결", from BLE state) + Guardian chip (`category-button` style, `black-elevated` background)
 - **Scrollable body** — white:
-  - Section "등록된 지팡이": list rows with connection dot (black=connected, gray=disconnected) + device ID + "해제" button (red text)
-  - Empty state row: "등록된 지팡이가 없습니다" + "등록" black pill button
+  - Card "내 지팡이" (BLE state, no server devices): connected → "AI-Cane …(address)" + "연결됨 · SOS 수신 가능/확인 중" + "연결 해제" (red text);
+    connecting/auth → status text + "이어서 하기"; otherwise "연결된 지팡이가 없어요" + "연결하기" (opens Cane Connect)
   - "추가" button (white pill with black border) in section header
   - Section "보호자": same row pattern with guardian name + phone + "삭제" button
   - Logout button at bottom: `button-subtle`, full-width pill, red text
@@ -212,12 +209,7 @@ before popping the screen.
 **Bottom band** — white (`hero-band-light`), ~60% height:
 - Destination name in `display-sm` ink
 - Sub-text: "길안내 중" in `body-sm` body color
-- Device status row (`card-soft-tinted`, compact) — polled every 30s from
-  `GET /api/v1/devices/:deviceId/status` for the paired device
-  (`TokenStorage.deviceId`); hidden entirely if no device is paired or the
-  first poll hasn't returned yet:
-  - Battery percentage
-  - Connection status dot (ink = `networkOk`, gray = otherwise)
+- (Removed 2026-12-20) Server device status row — the cane no longer reports to the server; cane state is shown by the BLE status pill
 - "길안내 종료" button (`button-secondary`, full-width pill, red text override for danger action)
 
 **Action → visual mapping**:
@@ -256,7 +248,7 @@ Splash
   └─ (no token)
         ├─ Signup → Email Verification → Login
         └─ Login (direct)
-              └─ (first login) → Device Registration → Guardian Registration
+              └─ (first login) → Cane Connect (BLE, skippable) → Guardian Registration
                     └─ Destination List
                           ├─ [아바타] → Mypage → Destination List
                           ├─ [+] → Search → Destination Registration → Destination List
