@@ -8,4 +8,6 @@ interface AuthRepository {
     suspend fun loginWithGoogle(idToken: String): Result<Boolean>
     suspend fun logout(): Result<Unit>
     fun getUserInfo(): Pair<String, String>  // (name, email)
+    /** 서버(GET /users/me)에서 받아 로컬에 저장한 뒤 (name, email) 반환 */
+    suspend fun refreshUserInfo(): Result<Pair<String, String>>
 }

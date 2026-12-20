@@ -21,12 +21,22 @@ class DeviceRepositoryImpl @Inject constructor(
         Device(response.deviceId, response.name)
     }
 
+    /**
+     * 서버 목록을 기준으로 로컬 등록 기기 ID(SOS 기록·기기 상태 조회에 사용)를 맞춘다.
+     * 저장된 ID가 서버에 없으면(다른 폰에서 삭제·재설치 등) 첫 기기로 바꾸고, 기기가 없으면 비운다.
+     */
     override suspend fun getDevices(): Result<List<Device>> = runCatching {
-        deviceApi.getDevices().map { Device(it.deviceId, it.name) }
+        val devices = deviceApi.getDevices().map { Device(it.deviceId, it.name) }
+        if (devices.none { it.deviceId == tokenStorage.deviceId }) {
+            tokenStorage.deviceId = devices.firstOrNull()?.deviceId
+        }
+        devices
     }
 
-    override suspend fun deleteDevice(deviceId: String): Result<Unit> =
-        runCatching { deviceApi.deleteDevice(deviceId) }
+    override suspend fun deleteDevice(deviceId: String): Result<Unit> = runCatching {
+        deviceApi.deleteDevice(deviceId)
+        if (tokenStorage.deviceId == deviceId) tokenStorage.deviceId = null
+    }
 
     override suspend fun getDeviceStatus(deviceId: String): Result<DeviceStatus> = runCatching {
         val response = deviceApi.getDeviceStatus(deviceId)

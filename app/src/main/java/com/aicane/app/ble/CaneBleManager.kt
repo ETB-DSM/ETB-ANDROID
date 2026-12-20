@@ -94,6 +94,8 @@ class CaneBleManager @Inject constructor(
     private var isScanning = false
     /** 현재 GATT 연결에서 충격 Notify를 구독했는지. closeGatt()에서 초기화. */
     @Volatile private var impactNotifying = false
+    /** 현재 GATT 연결에서 캐시 갱신 재탐색을 이미 했는지. 무한 재탐색 방지. closeGatt()에서 초기화. */
+    private var gattCacheRefreshed = false
 
     // ---- GATT 작업 ----
     private val opMutex = Mutex()
@@ -238,7 +240,13 @@ class CaneBleManager @Inject constructor(
         return gatt != null
     }
 
+    /** 숨김 API BluetoothGatt.refresh()로 이 기기의 GATT 캐시를 비운다. 실패하면 false. */
+    private fun refreshGattCache(g: BluetoothGatt): Boolean = runCatching {
+        g.javaClass.getMethod("refresh").invoke(g) as Boolean
+    }.onFailure { Log.w(TAG, "GATT 캐시 갱신 실패", it) }.getOrDefault(false)
+
     private fun closeGatt() {
+        gattCacheRefreshed = false
         gatt?.let { g ->
             runCatching { g.disconnect() }
             runCatching { g.close() }
@@ -334,13 +342,23 @@ class CaneBleManager @Inject constructor(
     private fun onServicesDiscoveredInternal(g: BluetoothGatt, status: Int) {
         if (g !== gatt) return
         val device = currentDevice ?: return
+        val service = if (status == BluetoothGatt.GATT_SUCCESS) g.getService(CaneBleSpec.SERVICE_UUID) else null
+        val ch = service?.getCharacteristic(CaneBleSpec.CHARACTERISTIC_UUID)
+        if (ch != null && service.getCharacteristic(CaneBleSpec.IMPACT_CHARACTERISTIC_UUID) == null) {
+            // 안드로이드는 이전에 연결한 기기의 GATT 목록을 캐시한다. 임베디드에 나중에 추가된 충격 Characteristic이
+            // 캐시 때문에 보이지 않으면 Notify 구독도 Read 폴링도 시작되지 않는다 → 연결당 한 번 캐시를 비우고 다시 탐색한다.
+            // 연결 시간 제한(connectTimeoutJob)은 재탐색이 끝날 때까지 유지한다.
+            if (!gattCacheRefreshed) {
+                gattCacheRefreshed = true
+                if (refreshGattCache(g) && runCatching { g.discoverServices() }.getOrDefault(false)) {
+                    Log.i(TAG, "충격 Characteristic 없음 → GATT 캐시 갱신 후 재탐색")
+                    return
+                }
+            }
+            Log.w(TAG, "충격 Characteristic 없음 (캐시 갱신 후에도) → SOS 수신 불가")
+        }
         connectTimeoutJob?.cancel()
         connectTimeoutJob = null
-        val ch = if (status == BluetoothGatt.GATT_SUCCESS) {
-            g.getService(CaneBleSpec.SERVICE_UUID)?.getCharacteristic(CaneBleSpec.CHARACTERISTIC_UUID)
-        } else {
-            null
-        }
         if (ch == null) {
             Log.w(TAG, "서비스/Characteristic 없음 (status=$status)")
             userRequestedDisconnect = true
@@ -496,16 +514,28 @@ class CaneBleManager @Inject constructor(
             val g = gatt ?: return@withLock false
             val ch = g.getService(CaneBleSpec.SERVICE_UUID)
                 ?.getCharacteristic(CaneBleSpec.IMPACT_CHARACTERISTIC_UUID)
-                ?: return@withLock false
-            val cccd = ch.getDescriptor(CaneBleSpec.CCCD_UUID) ?: return@withLock false
+                ?: run {
+                    Log.w(TAG, "충격 Notify 불가: Characteristic 없음 ${CaneBleSpec.IMPACT_CHARACTERISTIC_UUID}")
+                    return@withLock false
+                }
+            val cccd = ch.getDescriptor(CaneBleSpec.CCCD_UUID) ?: run {
+                Log.w(TAG, "충격 Notify 불가: CCCD 없음 (properties=${ch.properties})")
+                return@withLock false
+            }
             val value = when {
                 ch.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0 ->
                     BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                 ch.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0 ->
                     BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-                else -> return@withLock false
+                else -> {
+                    Log.w(TAG, "충격 Notify 불가: NOTIFY/INDICATE 미지원 (properties=${ch.properties})")
+                    return@withLock false
+                }
             }
-            if (!runCatching { g.setCharacteristicNotification(ch, true) }.getOrDefault(false)) return@withLock false
+            if (!runCatching { g.setCharacteristicNotification(ch, true) }.getOrDefault(false)) {
+                Log.w(TAG, "충격 Notify 불가: setCharacteristicNotification 실패")
+                return@withLock false
+            }
 
             val deferred = CompletableDeferred<Int>()
             pendingDescriptorWrite = deferred
@@ -520,11 +550,15 @@ class CaneBleManager @Inject constructor(
                         g.writeDescriptor(cccd)
                     }
                 }.getOrDefault(false)
-                if (!started) return@withLock false
+                if (!started) {
+                    Log.w(TAG, "충격 Notify 불가: CCCD 쓰기 시작 실패")
+                    return@withLock false
+                }
                 val status = withContext(NonCancellable) {
                     withTimeoutOrNull(CaneBleSpec.GATT_OP_TIMEOUT_MS) { deferred.await() }
                 }
                 if (status == null) onOpTimeout(g)
+                Log.i(TAG, "충격 CCCD 쓰기 결과 status=$status")
                 (status == BluetoothGatt.GATT_SUCCESS && g === gatt).also { impactNotifying = it }
             } finally {
                 pendingDescriptorWrite = null
