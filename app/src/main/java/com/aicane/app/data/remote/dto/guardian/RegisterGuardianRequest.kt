@@ -5,6 +5,5 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class RegisterGuardianRequest(
     val name: String,
-    val phone: String,
-    val email: String? = null,
+    val email: String,
 )

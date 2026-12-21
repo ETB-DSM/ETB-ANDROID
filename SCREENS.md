@@ -111,10 +111,10 @@ before popping the screen.
 **Layout** (white background):
 - Progress indicator: Step 2 of 2
 - Headline: "보호자 등록" in `display-md`
-- Sub-text: "낙상 감지 시 SOS를 전송할 보호자 정보를 입력해주세요." in `body-md`
+- Sub-text: "SOS가 발생하면 보호자에게 위치가 담긴 알림 메일을 보내요." in `body-md`
 - Form card (`ex-auth-form-card`):
   - Name input (`text-input`) — label: "보호자 이름"
-  - Phone input (`text-input`, type phone) — label: "전화번호"
+  - Email input (`text-input`, type email, required) — label: "이메일" (no phone number since 2026-12-21)
 - Primary CTA: "등록하기" (`button-primary`, full-width pill)
 - Secondary: "나중에 등록하기" (`button-subtle`, full-width pill)
 
@@ -189,7 +189,7 @@ before popping the screen.
   - Card "내 지팡이" (BLE state, no server devices): connected → "AI-Cane …(address)" + "연결됨 · SOS 수신 가능/확인 중" + "연결 해제" (red text);
     connecting/auth → status text + "이어서 하기"; otherwise "연결된 지팡이가 없어요" + "연결하기" (opens Cane Connect)
   - "추가" button (white pill with black border) in section header
-  - Section "보호자": same row pattern with guardian name + phone + "삭제" button
+  - Section "보호자": guardian name + email (red "이메일 미등록" for legacy rows) + "이메일" edit + "삭제" button
   - Logout button at bottom: `button-subtle`, full-width pill, red text
 
 ---

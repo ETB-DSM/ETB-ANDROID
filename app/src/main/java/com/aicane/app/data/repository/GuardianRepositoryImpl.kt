@@ -14,9 +14,9 @@ class GuardianRepositoryImpl @Inject constructor(
     private val guardianApi: GuardianApi,
 ) : GuardianRepository {
 
-    override suspend fun registerGuardian(name: String, phone: String, email: String?): Result<Guardian> =
+    override suspend fun registerGuardian(name: String, email: String): Result<Guardian> =
         runCatching {
-            guardianApi.registerGuardian(RegisterGuardianRequest(name, phone, email)).toDomain()
+            guardianApi.registerGuardian(RegisterGuardianRequest(name, email)).toDomain()
         }
 
     override suspend fun getGuardians(): Result<List<Guardian>> = runCatching {
@@ -32,4 +32,4 @@ class GuardianRepositoryImpl @Inject constructor(
         runCatching { guardianApi.deleteGuardian(guardianId) }
 }
 
-private fun GuardianResponse.toDomain() = Guardian(guardianId, name, phone, email)
+private fun GuardianResponse.toDomain() = Guardian(guardianId, name, email)

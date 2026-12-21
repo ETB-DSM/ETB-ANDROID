@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Cane 앱 리디자인 — 2026.12.21</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  /* ---------- 문서(바깥) : Orca 테마 토큰 + 브라우저 대체값 ---------- */
+  body { margin:0; font-family: Pretendard, var(--font-sans, system-ui), sans-serif;
+         background: var(--background, #fff); color: var(--foreground, #171717); }
+  .doc h1 { font-size: 22px; margin: 0 0 6px; }
+  .doc h2 { font-size: 17px; margin: 36px 0 4px; }
+  .doc p.lead { margin: 0 0 4px; color: var(--muted-foreground, #666); font-size: 14px; line-height: 1.6; }
+  .doc .note { color: var(--muted-foreground, #666); font-size: 13px; line-height: 1.6; margin: 0 0 14px; }
+  .tokens { display:flex; flex-wrap:wrap; gap:12px; margin: 14px 0 6px; }
+  .tok { border:1px solid var(--border, #e5e5e5); border-radius: var(--radius, 10px); padding: 16px; min-width: 150px;
+         background: var(--card, #fff); color: var(--card-foreground, #171717); font-size: 12px; }
+  .tok .sw { height: 36px; border-radius: 8px; margin-bottom: 8px; border: 1px solid rgba(0,0,0,.08); }
+  .tok b { display:block; font-size: 13px; }
+  .principles { margin: 10px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.8; }
+  .row { display:flex; flex-wrap:wrap; gap: 22px; align-items:flex-start; }
+  .cap { width: 300px; font-size: 12.5px; line-height: 1.55; color: var(--muted-foreground, #666); margin-top: 8px; }
+  .cap b { color: var(--foreground, #171717); }
+
+  /* ---------- 앱 목업 : 고정 팔레트 (앱 디자인 토큰) ---------- */
+  .ph { --ink:#111111; --ink-2:#2B2B2B; --body:#4A4A4A; --mute:#767676; --canvas:#FAF8F3; --paper:#FFFFFF;
+        --line:#E4E0D6; --soft:#F1EEE6; --sig:#FFD400; --sig-ink:#111111; --ok:#0E7A3E; --ok-bg:#E3F3EA;
+        --warn:#9A5B00; --warn-bg:#FFF1D6; --sos:#C8221B; --sos-bg:#FCE7E5; --focus:#1F5BFF;
+        width: 300px; height: 640px; border-radius: 34px; background: var(--canvas); color: var(--ink);
+        box-shadow: 0 0 0 8px #1a1a1a, 0 18px 40px rgba(0,0,0,.25); overflow: hidden; position: relative;
+        font-family: Pretendard, system-ui, sans-serif; display:flex; flex-direction:column; }
+  .ph * { box-sizing: border-box; }
+  .sb { height: 26px; flex: none; display:flex; justify-content:space-between; align-items:center; padding: 0 20px;
+        font-size: 11px; font-weight: 600; }
+  .ph.dark { background: var(--ink); color: #fff; }
+  .ph.dark .sb { color: #fff; }
+  .scr { flex: 1; display:flex; flex-direction:column; padding: 10px 20px 18px; overflow: hidden; }
+  .top { display:flex; align-items:center; gap: 10px; min-height: 48px; }
+  .back { width: 44px; height: 44px; border-radius: 22px; background: var(--soft); display:grid; place-items:center; font-size: 20px; font-weight:700; flex:none; }
+  .dark .back { background: #262626; color:#fff; }
+  .ttl { font-size: 18px; font-weight: 800; }
+  .steps { display:flex; align-items:center; gap: 6px; font-size: 12px; font-weight:700; color: var(--body); }
+  .steps i { width: 22px; height: 6px; border-radius: 3px; background: var(--line); display:block; }
+  .steps i.on { background: var(--ink); width: 34px; }
+  h3.hd { font-size: 26px; line-height: 1.25; font-weight: 800; margin: 14px 0 8px; letter-spacing: -0.3px; }
+  p.sub { font-size: 15px; line-height: 1.55; color: var(--body); margin: 0 0 16px; }
+  .dark p.sub { color: #CFCFCF; }
+  .fld { margin-bottom: 12px; }
+  .fld label { display:block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .in { height: 54px; border-radius: 14px; background: var(--paper); border: 2px solid var(--line); display:flex; align-items:center;
+        padding: 0 14px; font-size: 16px; color: var(--mute); }
+  .in.v { color: var(--ink); border-color: var(--ink); }
+  .in.err { border-color: var(--sos); color: var(--ink); }
+  .help { font-size: 12.5px; color: var(--body); margin-top: 6px; line-height:1.45; }
+  .help.err { color: var(--sos); font-weight: 600; }
+  .sp { flex: 1; }
+  .btn { height: 58px; border-radius: 29px; display:flex; align-items:center; justify-content:center; gap: 8px;
+         font-size: 17px; font-weight: 800; margin-top: 10px; flex: none; }
+  .btn.pri { background: var(--ink); color: #fff; }
+  .btn.sig { background: var(--sig); color: var(--sig-ink); }
+  .btn.sec { background: var(--soft); color: var(--ink); }
+  .btn.line { border: 2px solid var(--ink); color: var(--ink); }
+  .btn.ghost { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font-weight: 700; height: 48px; }
+  .btn.dis { background: #DDD9CF; color: #8A8677; }
+  .btn.sos { background: var(--sos); color: #fff; }
+  .dark .btn.sec { background: #262626; color: #fff; }
+  .or { display:flex; align-items:center; gap: 10px; font-size: 12px; color: var(--mute); margin: 12px 0 2px; }
+  .or::before, .or::after { content:""; flex:1; height:1px; background: var(--line); }
+  .pill { display:inline-flex; align-items:center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border-radius: 20px;
+          font-size: 14px; font-weight: 700; }
+  .dot { width: 10px; height: 10px; border-radius: 5px; display:inline-block; flex:none; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.ok .dot { background: var(--ok); }
+  .pill.off { background: var(--soft); color: var(--ink-2); } .pill.off .dot { background: var(--mute); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.warn .dot { background: var(--warn); }
+  .card { background: var(--paper); border-radius: 20px; padding: 16px; border: 1px solid var(--line); margin-bottom: 10px; }
+  .card.hi { border: 2px solid var(--ink); }
+  .k { font-size: 12px; font-weight: 700; color: var(--body); letter-spacing: .2px; }
+  .v1 { font-size: 18px; font-weight: 800; margin-top: 2px; }
+  .v2 { font-size: 13.5px; color: var(--body); margin-top: 3px; line-height: 1.45; }
+  .tagrow { display:flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .tag { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 12px; background: var(--soft); color: var(--ink-2); }
+  .act { display:flex; gap: 8px; margin-top: 12px; }
+  .act .btn { margin-top:0; height: 50px; font-size: 15px; flex: 1; }
+  .ib { width: 50px; height: 50px; border-radius: 25px; display:grid; place-items:center; background: var(--soft); flex:none; font-size: 17px; font-weight:800; }
+  .ib.del { color: var(--sos); background: var(--sos-bg); }
+  .code { display:flex; gap: 5px; margin: 6px 0 8px; }
+  .code span { flex:1; height: 50px; border-radius: 10px; background: var(--paper); border: 2px solid var(--line); display:grid;
+               place-items:center; font-size: 22px; font-weight: 800; }
+  .code span.f { border-color: var(--ink); }
+  .code span.c { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(31,91,255,.2); }
+  .list .it { display:flex; align-items:center; gap: 12px; min-height: 64px; border-bottom: 1px solid var(--line); }
+  .list .it:last-child { border-bottom: 0; }
+  .bars { display:flex; align-items:flex-end; gap: 2px; height: 18px; }
+  .bars i { width: 5px; background: var(--ink); border-radius: 1px; display:block; }
+  .bars i.o { background: var(--line); }
+  .chips { display:flex; gap: 8px; }
+  .chip { flex:1; height: 52px; border-radius: 14px; display:grid; place-items:center; font-weight: 800; font-size: 16px; background: var(--paper); border: 2px solid var(--line); }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .sw { width: 52px; height: 30px; border-radius: 15px; background: var(--ink); position: relative; flex:none; }
+  .sw::after { content:""; position:absolute; right:3px; top:3px; width:24px; height:24px; border-radius:12px; background: var(--sig); }
+  .sw.offs { background: #CFCABE; } .sw.offs::after { left:3px; right:auto; background:#fff; }
+  .hero { background: var(--ink); color: #fff; margin: -10px -20px 14px; padding: 12px 20px 22px; }
+  .hero .back { background:#262626; color:#fff; }
+  .av { width: 58px; height: 58px; border-radius: 29px; background: var(--sig); color: var(--ink); display:grid; place-items:center; font-size: 24px; font-weight: 900; flex:none; }
+  .big-dir { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  .arrow { width: 150px; height: 150px; border-radius: 75px; background: var(--sig); color: var(--ink); display:grid; place-items:center; font-size: 84px; font-weight: 900; line-height:1; }
+  .dist { font-size: 48px; font-weight: 900; margin-top: 18px; letter-spacing: -1px; }
+  .dirt { font-size: 24px; font-weight: 800; margin-top: 2px; }
+  .meta { font-size: 14px; color: #CFCFCF; margin-top: 8px; }
+  .banner { border-radius: 16px; padding: 12px 14px; font-size: 14px; font-weight: 700; display:flex; gap: 10px; align-items:center; }
+  .banner.warn { background: var(--warn-bg); color: var(--warn); }
+  .banner.okb { background: #12301F; color: #8EE0B0; }
+  .banner.dwarn { background: #3A2A00; color: #FFD46B; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background: var(--paper); border-radius: 26px 26px 0 0; padding: 20px 20px 22px; box-shadow: 0 -10px 30px rgba(0,0,0,.2); }
+  .scrim { position:absolute; inset:0; background: rgba(0,0,0,.45); }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
+  .sos-full { background: var(--sos); color: #fff; }
+  .sos-full .sb { color:#fff; }
+  .count { width: 170px; height: 170px; border-radius: 85px; border: 10px solid rgba(255,255,255,.35); display:grid; place-items:center; margin: 14px auto 10px; position:relative; }
+  .count::before { content:""; position:absolute; inset:-10px; border-radius: 50%; border: 10px solid #fff; border-right-color: transparent; border-bottom-color: transparent; transform: rotate(20deg); }
+  .count b { font-size: 64px; font-weight: 900; }
+  .sos-full .btn.wht { background:#fff; color: var(--sos); }
+  .sos-full .btn.out { border: 2px solid #fff; color:#fff; }
+  .splash { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  .logo { width: 96px; height: 96px; border-radius: 28px; background: var(--sig); display:grid; place-items:center; }
+  .logo svg { width: 56px; height: 56px; }
+  .wordmark { font-size: 34px; font-weight: 900; margin-top: 18px; letter-spacing: -0.5px; }
+  .tagline { font-size: 16px; color: #CFCFCF; margin-top: 6px; }
+  .sr { font-size: 11px; color: var(--focus); font-weight: 700; margin-top: 6px; }
+  .empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color: var(--body); }
+  .empty .ic { width: 72px; height: 72px; border-radius: 36px; background: var(--soft); display:grid; place-items:center; font-size: 30px; margin-bottom: 12px; }
+  .seg { font-size: 12px; font-weight: 800; color: var(--body); margin: 6px 0 8px; letter-spacing: .3px; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>AI-Cane 앱 리디자인 — 전체 화면 프로토타입</h1>
+  <p class="lead">2026-12-21 기준 기능(BLE 지팡이 연결 · 서버 기기 등록 없음 · 보호자 이메일 알림 · SOS 충격 감지 · 길안내 진동 명령)을 모두 반영했습니다. 기존 디자인(Uber 스타일 흑백)은 참고하지 않고 새로 잡았습니다.</p>
+
+  <h2>디자인 원칙</h2>
+  <ul class="principles">
+    <li><b>고대비 · 큰 글씨</b> — 본문 16~18px, 제목 26px 이상. 잉크(#111)·노랑(#FFD400) 조합은 대비 15:1 이상(WCAG AAA).</li>
+    <li><b>한 화면 한 행동</b> — 주 버튼은 화면 아래 58px 높이 하나. 손이 닿기 쉽고 TalkBack 탐색 순서의 마지막에 온다.</li>
+    <li><b>상태는 색 + 아이콘 + 문구</b> — 연결됨/연결 중/미연결을 색만으로 구분하지 않는다. 길안내 방향도 화살표와 텍스트를 같이.</li>
+    <li><b>안전 신호색은 SOS에만</b> — 빨강은 SOS와 삭제·미등록 경고에만 쓴다. 노랑은 “지금 해야 할 일”(지팡이 연결, 길안내 화살표).</li>
+    <li><b>터치 영역 48px 이상</b>, 입력칸 54px, 아이콘 버튼 50px. 포커스 링은 파랑(#1F5BFF)으로 따로 둔다.</li>
+  </ul>
+
+  <h2>디자인 토큰</h2>
+  <div class="tokens">
+    <div class="tok"><div class="sw" style="background:#111"></div><b>Ink #111111</b>본문·주 버튼</div>
+    <div class="tok"><div class="sw" style="background:#FFD400"></div><b>Signal #FFD400</b>행동 강조·방향</div>
+    <div class="tok"><div class="sw" style="background:#FAF8F3"></div><b>Canvas #FAF8F3</b>배경(눈부심 완화)</div>
+    <div class="tok"><div class="sw" style="background:#0E7A3E"></div><b>OK #0E7A3E</b>연결됨·완료</div>
+    <div class="tok"><div class="sw" style="background:#9A5B00"></div><b>Warn #9A5B00</b>연결 중·주의</div>
+    <div class="tok"><div class="sw" style="background:#C8221B"></div><b>SOS #C8221B</b>SOS·삭제·미등록</div>
+    <div class="tok"><div class="sw" style="background:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;font-family:Pretendard">가 Aa</div><b>Pretendard</b>26/800 제목 · 17/800 버튼 · 15–16/400 본문</div>
+    <div class="tok"><div class="sw" style="background:#F1EEE6;border-radius:29px"></div><b>Radius</b>버튼 29(pill) · 카드 20 · 입력 14</div>
+  </div>
+
+  <!-- ========================= 1. 시작 ========================= -->
+  <h2>1. 시작 · 계정</h2>
+  <p class="note">스플래시 → 로그인(이메일/Google) → 회원가입 → 이메일 인증(6자리).</p>
+  <div class="row">
+    <div>
+      <div class="ph dark"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr"><div class="splash">
+          <div class="logo"><svg viewBox="0 0 56 56" fill="none"><path d="M30 6c6 0 10 4 10 9" stroke="#111" stroke-width="5" stroke-linecap="round"/><path d="M30 8v42" stroke="#111" stroke-width="5" stroke-linecap="round"/><circle cx="16" cy="44" r="4" fill="#111"/><circle cx="16" cy="32" r="3" fill="#111" opacity=".6"/><circle cx="16" cy="21" r="2.4" fill="#111" opacity=".35"/></svg></div>
+          <div class="wordmark">AI-Cane</div><div class="tagline">걸음마다, 함께 읽는 길</div>
+        </div></div></div>
+      <div class="cap"><b>스플래시</b> — 노랑 로고(지팡이 + 발자국). 세션이 있으면 바로 목적지, 없으면 로그인.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div style="margin-top:10px" class="logo" ><svg viewBox="0 0 56 56" fill="none" style="width:40px;height:40px"><path d="M30 6c6 0 10 4 10 9" stroke="#111" stroke-width="5" stroke-linecap="round"/><path d="M30 8v42" stroke="#111" stroke-width="5" stroke-linecap="round"/><circle cx="16" cy="44" r="4" fill="#111"/></svg></div>
+          <h3 class="hd">다시 만나서<br>반가워요</h3>
+          <div class="fld"><label>이메일</label><div class="in">name@example.com</div></div>
+          <div class="fld"><label>비밀번호</label><div class="in">8자 이상</div></div>
+          <div class="btn dis">로그인</div>
+          <div class="or">또는</div>
+          <div class="btn line"><b style="font-size:18px">G</b> Google로 로그인</div>
+          <div class="sp"></div>
+          <div class="btn ghost">계정이 없으신가요? 회원가입</div>
+        </div></div>
+      <div class="cap"><b>로그인</b> — 두 칸을 채우기 전엔 버튼이 비활성(회색). 실패 문구는 입력칸 아래 빨간 글씨로.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top"><div class="back">←</div><div class="ttl">회원가입</div></div>
+          <div class="fld" style="margin-top:12px"><label>이름</label><div class="in v">김민수</div><div class="help">보호자에게 알림 메일을 보낼 때 표시돼요.</div></div>
+          <div class="fld"><label>이메일</label><div class="in v">minsu@example.com</div><div class="help">인증 코드가 이 주소로 전송돼요.</div></div>
+          <div class="fld"><label>비밀번호</label><div class="in v">••••••••••</div></div>
+          <div class="fld"><label>비밀번호 확인</label><div class="in err">••••••••</div><div class="help err">⚠ 비밀번호가 일치하지 않습니다.</div></div>
+          <div class="sp"></div>
+          <div class="btn dis">다음</div>
+        </div></div>
+      <div class="cap"><b>회원가입</b> — 이름·이메일·비밀번호 한 화면. Google 가입은 로그인 화면에서 같은 버튼으로 처리(중복 제거).</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top"><div class="back">←</div><div class="ttl">이메일 인증</div></div>
+          <h3 class="hd">메일로 받은<br>6자리를 입력해주세요</h3>
+          <p class="sub">minsu@example.com</p>
+          <div class="code"><span class="f">4</span><span class="f">8</span><span class="f">1</span><span class="c"></span><span></span><span></span></div>
+          <div class="sp"></div>
+          <div class="btn dis">확인</div>
+          <div class="btn ghost">코드 재전송 (42초 후 가능)</div>
+        </div></div>
+      <div class="cap"><b>이메일 인증</b> — 칸마다 큰 숫자. 재전송은 쿨다운 초를 문구로 보여줘 스크린리더도 읽는다.</div>
+    </div>
+  </div>
+
+  <!-- ========================= 2. 온보딩 ========================= -->
+  <h2>2. 온보딩 — 1/2 지팡이 연결 (BLE)</h2>
+  <p class="note">서버에 기기를 등록하지 않는다. 스캔 → 선택 → 8자리 인증 → 연결 완료. 모든 단계에서 “나중에 연결”로 건너뛸 수 있다.</p>
+  <div class="row">
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="steps"><i class="on"></i><i></i>1 / 2</div>
+          <h3 class="hd">지팡이를<br>연결해주세요</h3>
+          <p class="sub">지팡이 전원을 켜고 휴대폰 가까이에 두세요.</p>
+          <div class="seg">주변 지팡이 · 찾는 중…</div>
+          <div class="card list" style="padding:4px 14px">
+            <div class="it"><div class="bars"><i style="height:6px"></i><i style="height:11px"></i><i style="height:18px"></i></div><div style="flex:1"><div class="v1" style="font-size:16px">AI-Cane</div><div class="v2" style="margin:0">가까움 · …3F:A2</div></div><b style="font-size:20px">›</b></div>
+            <div class="it"><div class="bars"><i style="height:6px"></i><i style="height:11px"></i><i class="o" style="height:18px"></i></div><div style="flex:1"><div class="v1" style="font-size:16px">AI-Cane</div><div class="v2" style="margin:0">보통 · …9C:10</div></div><b style="font-size:20px">›</b></div>
+          </div>
+          <div class="sr">TalkBack: “AI-Cane, 주소 끝 3F:A2, 가까움. 눌러서 연결”</div>
+          <div class="sp"></div>
+          <div class="btn sec">다시 찾기</div>
+          <div class="btn ghost">나중에 연결</div>
+        </div></div>
+      <div class="cap"><b>스캔</b> — 신호 세기를 막대 + “가까움/보통/멀리 있음” 문구로. 같은 이름이 여럿이면 주소 끝자리로 구분.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="steps"><i class="on"></i><i></i>1 / 2</div>
+          <h3 class="hd">인증번호 입력</h3>
+          <p class="sub">지팡이에 표시된 8자리 숫자를 입력해주세요.</p>
+          <div class="code"><span class="f">2</span><span class="f">0</span><span class="f">4</span><span class="f">7</span><span class="f">1</span><span class="c"></span><span></span><span></span></div>
+          <div class="help err" style="margin-top:2px">⚠ 인증번호가 맞지 않아요. 다시 확인해주세요.</div>
+          <div class="sp"></div>
+          <div class="btn dis">인증하기</div>
+          <div class="btn ghost">나중에 연결</div>
+        </div></div>
+      <div class="cap"><b>인증</b> — 재연결·만료 시에도 같은 화면, 안내 문구만 바뀜(“다시 연결됐어요. 새로 표시된 번호를…”).</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="steps"><i class="on"></i><i></i>1 / 2</div>
+          <div style="margin:22px 0 6px;width:76px;height:76px;border-radius:38px;background:var(--ok-bg);color:var(--ok);display:grid;place-items:center;font-size:40px;font-weight:900">✓</div>
+          <h3 class="hd" style="margin-top:8px">연결됐어요</h3>
+          <p class="sub">이제 지팡이 진동으로 길안내를 받아요.</p>
+          <div class="card">
+            <div class="k">연결된 지팡이</div><div class="v1">AI-Cane …3F:A2</div>
+            <div class="tagrow"><span class="tag">인증 완료</span><span class="tag">신호 강함</span><span class="tag" style="background:var(--ok-bg);color:var(--ok)">SOS 수신 가능</span></div>
+          </div>
+          <div class="card" style="display:flex;gap:12px;align-items:center">
+            <div style="flex:1"><div class="v1" style="font-size:15px">넘어지면 20초 뒤 자동 SOS</div><div class="v2">취소하지 않으면 위치를 기록하고 보호자에게 메일을 보내요.</div></div><div class="sw"></div>
+          </div>
+          <div class="sp"></div>
+          <div class="btn pri">다음</div>
+        </div></div>
+      <div class="cap"><b>연결 완료</b> — 자동 SOS 스위치를 이 단계에서 바로 켤 수 있게(기존엔 연결 화면 하단에 숨어 있음).</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="steps"><i class="on"></i><i></i>1 / 2</div>
+          <div style="margin:22px 0 6px;width:76px;height:76px;border-radius:38px;background:var(--warn-bg);color:var(--warn);display:grid;place-items:center;font-size:34px;font-weight:900">ᛒ</div>
+          <h3 class="hd" style="margin-top:8px">블루투스가<br>꺼져 있어요</h3>
+          <p class="sub">지팡이와 연결하려면 블루투스를 켜주세요.</p>
+          <div class="banner warn">같은 자리에 권한 필요 · 위치 서비스 꺼짐 · BLE 미지원 · 연결 실패 화면이 들어갑니다.</div>
+          <div class="sp"></div>
+          <div class="btn sig">블루투스 켜기</div>
+          <div class="btn ghost">나중에 연결</div>
+        </div></div>
+      <div class="cap"><b>전제 조건 / 실패</b> — 하나의 템플릿(아이콘 · 제목 · 설명 · 노랑 해결 버튼). 해결 버튼은 노랑으로 “지금 할 일”을 강조.</div>
+    </div>
+  </div>
+
+  <h2>2. 온보딩 — 2/2 보호자 등록</h2>
+  <p class="note">전화번호·문자 기능 제거(2026-12-21). 이름과 이메일(필수)만 받는다.</p>
+  <div class="row">
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="steps"><i></i><i class="on"></i>2 / 2</div>
+          <h3 class="hd">보호자를<br>등록해주세요</h3>
+          <p class="sub">SOS가 발생하면 보호자에게 위치가 담긴 알림 메일을 보내요.</p>
+          <div class="fld"><label>보호자 이름</label><div class="in v">김영희</div></div>
+          <div class="fld"><label>이메일</label><div class="in v">younghee@example.com</div><div class="help">이 주소로 SOS 알림이 가요. 나중에 마이페이지에서 바꿀 수 있어요.</div></div>
+          <div class="sp"></div>
+          <div class="btn pri">보호자 등록</div>
+          <div class="btn ghost">나중에 등록하기</div>
+        </div></div>
+      <div class="cap"><b>보호자 등록</b> — 이메일 형식이 맞아야 버튼 활성화. 마이페이지에서 열 때는 1/2 대신 뒤로 가기.</div>
+    </div>
+  </div>
+
+  <!-- ========================= 3. 홈 ========================= -->
+  <h2>3. 홈 — 목적지</h2>
+  <p class="note">상단에 지팡이 상태(BLE), 카드에 바로 “길안내 시작”. 목적지 추가는 하단 큰 버튼(기존 우상단 + 아이콘은 찾기 어려움).</p>
+  <div class="row">
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top" style="justify-content:space-between"><div class="ttl" style="font-size:24px">목적지</div><div class="av" style="width:44px;height:44px;font-size:18px">김</div></div>
+          <div style="margin:6px 0 14px"><span class="pill ok"><span class="dot"></span>AI-Cane 연결됨 · SOS 수신 중</span></div>
+          <div class="card hi">
+            <div class="v1">우리 집</div><div class="v2">서울 강남구 영동대로 513</div>
+            <div class="tagrow"><span class="tag">인식 “행복아파트”</span><span class="tag">30m</span></div>
+            <div class="act"><div class="btn sig">▶ 길안내 시작</div><div class="ib del" aria-label="삭제">✕</div></div>
+          </div>
+          <div class="card">
+            <div class="v1">○○병원</div><div class="v2">서울 강남구 테헤란로 211</div>
+            <div class="tagrow"><span class="tag">인식 “정문”</span><span class="tag">10m</span></div>
+            <div class="act"><div class="btn sec">▶ 길안내 시작</div><div class="ib del">✕</div></div>
+          </div>
+          <div class="sp"></div>
+          <div class="btn pri">＋ 목적지 추가</div>
+        </div></div>
+      <div class="cap"><b>목록</b> — 첫 카드(최근 사용)만 노랑 강조. 삭제는 확인 시트를 거친다. 프로필(김) → 마이페이지.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top" style="justify-content:space-between"><div class="ttl" style="font-size:24px">목적지</div><div class="av" style="width:44px;height:44px;font-size:18px">김</div></div>
+          <div style="margin:6px 0 4px"><span class="pill off"><span class="dot"></span>지팡이 미연결 · 연결하기 ›</span></div>
+          <div class="empty"><div class="ic">⌖</div><div class="v1">등록된 목적지가 없어요</div><div class="v2">자주 가는 곳을 추가해두면<br>한 번에 길안내를 시작할 수 있어요.</div></div>
+          <div class="btn pri">＋ 목적지 추가</div>
+        </div></div>
+      <div class="cap"><b>빈 상태 / 지팡이 미연결</b> — 상태 칩 자체가 연결 화면으로 가는 버튼. 미연결이어도 화면 안내로 길안내 가능.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr" style="position:relative">
+          <div class="top" style="justify-content:space-between"><div class="ttl" style="font-size:24px">목적지</div><div class="av" style="width:44px;height:44px;font-size:18px">김</div></div>
+          <div class="card"><div class="v1">우리 집</div><div class="v2">서울 강남구 영동대로 513</div></div>
+          <div class="scrim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <div class="v1" style="font-size:20px">“우리 집”을 삭제할까요?</div>
+            <div class="v2" style="font-size:15px">삭제한 목적지는 복구할 수 없어요.</div>
+            <div class="btn sos">삭제</div><div class="btn sec">취소</div>
+          </div>
+        </div></div>
+      <div class="cap"><b>삭제 확인</b> — 하단 시트. 파괴적 행동만 빨강.</div>
+    </div>
+  </div>
+
+  <!-- ========================= 4. 목적지 추가 ========================= -->
+  <h2>4. 목적지 추가</h2>
+  <div class="row">
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top"><div class="back">←</div><div class="ttl">목적지 검색</div></div>
+          <div class="in v" style="margin-top:10px;border-radius:27px">⌕&nbsp; 코엑스</div>
+          <div class="card" style="margin-top:12px;display:flex;gap:12px;align-items:center;border:2px dashed var(--ink)"><div class="ib" style="background:var(--sig)">◎</div><div><div class="v1" style="font-size:16px">현재 위치를 목적지로</div><div class="v2" style="margin:0">지금 있는 곳을 저장해요</div></div></div>
+          <div class="seg">검색 결과</div>
+          <div class="card list" style="padding:2px 14px">
+            <div class="it"><div style="flex:1"><div class="v1" style="font-size:16px">코엑스</div><div class="v2" style="margin:0">서울 강남구 영동대로 513</div></div><b>›</b></div>
+            <div class="it"><div style="flex:1"><div class="v1" style="font-size:16px">코엑스 서문주차장</div><div class="v2" style="margin:0">서울 강남구 영동대로 513</div></div><b>›</b></div>
+            <div class="it"><div style="flex:1"><div class="v1" style="font-size:16px">코엑스 아쿠아리움</div><div class="v2" style="margin:0">서울 강남구 영동대로 513</div></div><b>›</b></div>
+          </div>
+        </div></div>
+      <div class="cap"><b>검색</b> — TMAP 장소 검색. “현재 위치를 목적지로”를 결과 위 고정 카드로.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top"><div class="back">←</div><div class="ttl">목적지 확인</div></div>
+          <div class="card" style="margin-top:8px"><div class="k">장소</div><div class="v1">코엑스</div><div class="v2">서울 강남구 영동대로 513</div></div>
+          <div class="fld"><label>저장할 이름</label><div class="in v">코엑스</div></div>
+          <div class="fld"><label>인식할 텍스트</label><div class="in">예: 강남역 2번 출구</div><div class="help">도착했을 때 지팡이 카메라가 이 글자를 찾아 확인해요.</div></div>
+          <div class="fld"><label>도착 인식 반경</label><div class="chips"><div class="chip">10m</div><div class="chip on">30m</div><div class="chip">50m</div></div></div>
+          <div class="sp"></div>
+          <div class="btn dis">저장</div>
+        </div></div>
+      <div class="cap"><b>등록</b> — 좌표는 숨기고 주소만. “Orange Pi” 같은 내부 용어 대신 “지팡이 카메라”로. 저장 실패 시 원인별 문구(400/401/5xx/네트워크).</div>
+    </div>
+  </div>
+
+  <!-- ========================= 5. 길안내 ========================= -->
+  <h2>5. 길안내</h2>
+  <p class="note">어두운 화면 + 노랑 대형 화살표 = 저시력 사용자도 방향만은 한눈에. 지팡이 진동이 주 채널, 화면은 보조.</p>
+  <div class="row">
+    <div>
+      <div class="ph dark"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top" style="justify-content:space-between"><div><div class="k" style="color:#AFAFAF">목적지</div><div class="ttl">우리 집 · 820m 남음</div></div></div>
+          <div class="banner okb" style="margin-top:6px">● 지팡이로 안내 중 · 진동 전달됨</div>
+          <div class="big-dir"><div class="arrow">↱</div><div class="dist">약 40m</div><div class="dirt">우회전 준비</div><div class="meta">다음 안내: 직진 120m</div></div>
+          <div style="display:flex;gap:8px"><div class="btn sec" style="flex:1">경로 재탐색</div></div>
+          <div class="btn" style="background:#3A1210;color:#FF9C95">안내 종료</div>
+        </div></div>
+      <div class="cap"><b>안내 중</b> — 화살표·거리·동작 텍스트를 한 덩어리로(TalkBack 한 번에 읽음). 지팡이 응답 상태는 상단 배너 한 줄.</div>
+    </div>
+    <div>
+      <div class="ph dark"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top"><div><div class="k" style="color:#AFAFAF">목적지</div><div class="ttl">우리 집 · 820m 남음</div></div></div>
+          <div class="banner dwarn" style="margin-top:6px">⚠ 지팡이 연결이 끊겼어요 · 재연결 중 (2회)</div>
+          <div class="big-dir"><div class="arrow" style="background:#2B2B2B;color:#fff">↑</div><div class="dist">120m</div><div class="dirt">직진</div><div class="meta">화면 안내로 계속 진행 중</div></div>
+          <div class="btn sig">지팡이 다시 연결</div>
+          <div class="btn" style="background:#3A1210;color:#FF9C95">안내 종료</div>
+        </div></div>
+      <div class="cap"><b>지팡이 끊김 / 인증 만료 / 장애물 보류</b> — 같은 배너 자리에 상태만 바뀜. 해결 버튼은 노랑.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="splash" style="color:var(--ink)">
+            <div style="width:110px;height:110px;border-radius:55px;background:var(--sig);display:grid;place-items:center;font-size:56px;font-weight:900">✓</div>
+            <div class="wordmark" style="font-size:30px">도착했어요!</div>
+            <div class="v2" style="font-size:16px">우리 집</div>
+          </div>
+          <div class="btn pri">홈으로</div>
+        </div></div>
+      <div class="cap"><b>종료</b> — 도착 / “길안내를 종료했어요” 두 가지 결과를 같은 레이아웃으로.</div>
+    </div>
+  </div>
+
+  <!-- ========================= 6. SOS ========================= -->
+  <h2>6. SOS (지팡이 충격 감지)</h2>
+  <p class="note">기존 작은 AlertDialog → 전체 화면. 문자 버튼 제거, 보호자 알림은 서버 이메일. TEST 신호는 서버 전송 없음.</p>
+  <div class="row">
+    <div>
+      <div class="ph sos-full"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr" style="text-align:center">
+          <div style="font-size:15px;font-weight:800;margin-top:8px;opacity:.9">지팡이 충격 감지</div>
+          <h3 class="hd" style="margin:6px 0 0">괜찮으세요?</h3>
+          <div class="count"><b>17</b></div>
+          <p class="sub" style="color:#FFE3E0">17초 뒤 위치를 기록하고<br>보호자에게 알림 메일을 보내요.</p>
+          <div class="sp"></div>
+          <div class="btn wht">지금 SOS 보내기</div>
+          <div class="btn out">괜찮아요 (취소)</div>
+        </div></div>
+      <div class="cap"><b>카운트다운</b> — 자동 SOS가 켜져 있을 때 20초. 큰 숫자는 스크린리더가 5초마다 읽음(live region). 꺼져 있으면 숫자 없이 두 버튼만.</div>
+    </div>
+    <div>
+      <div class="ph sos-full"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr" style="text-align:center">
+          <div class="splash">
+            <div style="width:96px;height:96px;border-radius:48px;background:#fff;color:var(--sos);display:grid;place-items:center;font-size:48px;font-weight:900">✓</div>
+            <h3 class="hd" style="margin-top:16px">SOS를 보냈어요</h3>
+            <p class="sub" style="color:#FFE3E0">보호자에게 위치가 담긴<br>알림 메일이 발송됩니다.</p>
+            <div class="banner" style="background:rgba(255,255,255,.15);color:#fff;text-align:left">처리 중: “위치를 확인하고 서버에 기록하는 중입니다.” · 실패: “현재 위치를 얻지 못해 기록하지 못했습니다.” 등</div>
+          </div>
+          <div class="btn wht">닫기</div>
+        </div></div>
+      <div class="cap"><b>결과</b> — 성공/실패 문구는 현재 앱 그대로. 실패해도 닫기 전까지 화면 유지.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr" style="position:relative">
+          <div class="top" style="justify-content:space-between"><div class="ttl" style="font-size:24px">목적지</div><div class="av" style="width:44px;height:44px;font-size:18px">김</div></div>
+          <div class="scrim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <div class="pill warn" style="margin-bottom:8px"><span class="dot"></span>연습 신호</div>
+            <div class="v1" style="font-size:20px">SOS 수신 테스트</div>
+            <div class="v2" style="font-size:15px">연습 신호예요. 위치 조회, 서버 전송, 보호자 알림은 하지 않아요.</div>
+            <div class="btn pri">테스트 확인</div>
+          </div>
+        </div></div>
+      <div class="cap"><b>TEST</b> — 실제 SOS와 헷갈리지 않게 빨간 전체 화면이 아닌 하단 시트 + “연습 신호” 칩.</div>
+    </div>
+  </div>
+
+  <!-- ========================= 7. 마이페이지 ========================= -->
+  <h2>7. 마이페이지</h2>
+  <div class="row">
+    <div>
+      <div class="ph"><div class="sb" style="background:var(--ink);color:#fff"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="hero">
+            <div class="top"><div class="back">←</div><div class="ttl">마이페이지</div></div>
+            <div style="display:flex;gap:14px;align-items:center;margin-top:10px"><div class="av">김</div><div><div class="v1" style="font-size:20px">김민수</div><div style="font-size:13px;color:#BDBDBD">minsu@example.com</div></div></div>
+          </div>
+          <div class="card hi">
+            <div class="k">내 지팡이</div>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:6px"><span class="pill ok" style="height:32px"><span class="dot"></span>연결됨</span><div class="v1" style="font-size:16px;margin:0">AI-Cane …3F:A2</div></div>
+            <div class="v2">SOS 수신 가능 · 넘어지면 20초 뒤 자동 SOS 켜짐</div>
+            <div class="act"><div class="btn sec">자동 SOS 설정</div><div class="btn line" style="color:var(--sos);border-color:var(--sos)">연결 해제</div></div>
+          </div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center"><div class="k">보호자 2명</div><b style="font-size:14px">＋ 추가</b></div>
+            <div class="list">
+              <div class="it"><div style="flex:1"><div class="v1" style="font-size:16px">김영희</div><div class="v2" style="margin:0">younghee@example.com</div></div><span style="font-size:13px;font-weight:700">수정</span><span style="font-size:13px;font-weight:700;color:var(--sos)">삭제</span></div>
+              <div class="it"><div style="flex:1"><div class="v1" style="font-size:16px">박철수</div><div class="v2" style="margin:0;color:var(--sos);font-weight:700">⚠ 이메일 미등록 · SOS 알림을 받지 못해요</div></div><span style="font-size:13px;font-weight:700">수정</span><span style="font-size:13px;font-weight:700;color:var(--sos)">삭제</span></div>
+            </div>
+          </div>
+          <div class="btn ghost" style="color:var(--sos)">로그아웃</div>
+        </div></div>
+      <div class="cap"><b>마이페이지</b> — 서버 기기 목록 대신 BLE “내 지팡이” 카드. 이메일 없는 예전 보호자는 빨간 경고로 수정을 유도.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr" style="position:relative">
+          <div class="hero" style="padding-bottom:40px"><div class="top"><div class="back">←</div><div class="ttl">마이페이지</div></div></div>
+          <div class="scrim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <div class="v1" style="font-size:20px">박철수 님 이메일</div>
+            <div class="v2" style="font-size:14.5px;margin-bottom:12px">SOS가 발생하면 이 주소로 위치가 담긴 알림 메일을 보내요.</div>
+            <div class="fld"><div class="in err" style="color:var(--mute)">guardian@example.com</div><div class="help err">⚠ 이메일을 입력해주세요.</div></div>
+            <div class="btn pri">저장</div><div class="btn sec">취소</div>
+          </div>
+        </div></div>
+      <div class="cap"><b>이메일 수정</b> — 빈 값 저장 불가(알림 수단이 이메일뿐). 다이얼로그 → 하단 시트로 키보드와 겹치지 않게.</div>
+    </div>
+    <div>
+      <div class="ph"><div class="sb"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="scr">
+          <div class="top"><div class="back">←</div><div class="ttl">자동 SOS</div></div>
+          <h3 class="hd">넘어졌을 때<br>어떻게 할까요?</h3>
+          <div class="card" style="display:flex;gap:12px;align-items:center"><div style="flex:1"><div class="v1" style="font-size:16px">20초 뒤 자동으로 SOS 보내기</div><div class="v2">응답이 없으면 위치를 기록하고 보호자에게 메일을 보내요.</div></div><div class="sw"></div></div>
+          <div class="banner warn" style="margin-top:4px">앱 화면이 열려 있을 때만 충격을 감지해요.</div>
+          <div class="sp"></div>
+          <div class="card" style="background:var(--soft);border:0"><div class="k">충격 알림 상태</div><div class="v1" style="font-size:16px">● 연결됨 · Notify 수신</div></div>
+        </div></div>
+      <div class="cap"><b>자동 SOS 설정</b> — 지금은 지팡이 연결 화면 안의 작은 스위치. 별도 화면으로 빼고 제약(앱 열려 있을 때만)을 명시.</div>
+    </div>
+  </div>
+
+  <h2>현재 앱 대비 바뀌는 점 요약</h2>
+  <ul class="principles">
+    <li>흑백 Uber 스타일 → <b>잉크 + 안전 노랑</b> 고대비 체계, 상태색(OK/Warn/SOS) 분리</li>
+    <li>목적지 추가: 우상단 ＋ → <b>하단 주 버튼</b>, 지팡이 상태 칩이 곧 연결 버튼</li>
+    <li>길안내: 정보 나열 → <b>대형 화살표 + 거리 + 동작</b> 한 덩어리, 어두운 배경</li>
+    <li>SOS: 작은 다이얼로그 → <b>전체 화면 카운트다운</b>, 문자 버튼 제거, TEST는 시트로 구분</li>
+    <li>마이페이지: 서버 기기 → <b>BLE 내 지팡이 카드</b>, 자동 SOS 설정 화면 분리, 이메일 미등록 경고</li>
+    <li>보호자: <b>이름 + 이메일(필수)</b>, 전화번호 없음</li>
+  </ul>
+  <p class="note" style="margin-top:14px">작성: 2026-12-21 · 기능 기준 브랜치 ETB-ANDROID <code>feat/guardian-email-only</code> · 이 파일은 정적 목업이며 실제 Compose 구현 전 피드백용입니다.</p>
+</div>
+</body>
+</html>

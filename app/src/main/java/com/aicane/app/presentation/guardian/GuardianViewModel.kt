@@ -39,12 +39,12 @@ class GuardianViewModel @Inject constructor(
     /** 온보딩 마지막 단계(등록 또는 건너뛰기)를 마치면 호출한다. */
     fun completeOnboarding() = completeOnboardingUseCase()
 
-    /** email은 선택. 형식 검사는 화면에서 끝낸 뒤 호출한다. 빈 값은 null로 보낸다. */
-    fun register(name: String, phone: String, email: String) {
-        val trimmedEmail = email.trim().ifBlank { null }
+    /** 이름과 이메일 모두 필수. 형식 검사는 화면에서 끝낸 뒤 호출한다. */
+    fun register(name: String, email: String) {
+        val trimmedEmail = email.trim()
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = "") }
-            registerGuardianUseCase(name, phone, trimmedEmail)
+            registerGuardianUseCase(name.trim(), trimmedEmail)
                 .onSuccess { _events.send(GuardianEvent.Registered) }
                 .onFailure { error ->
                     _uiState.update { it.copy(isLoading = false, errorMessage = error.message ?: "보호자 등록에 실패했습니다.") }

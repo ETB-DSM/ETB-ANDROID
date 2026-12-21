@@ -5,7 +5,7 @@ import com.aicane.app.domain.repository.GuardianRepository
 import javax.inject.Inject
 
 class UpdateGuardianEmailUseCase @Inject constructor(private val repository: GuardianRepository) {
-    /** email이 ""이면 이메일을 삭제한다(SOS 메일 알림 해제). */
+    /** 보호자 이메일 수정. 빈 값은 허용하지 않는다(서버가 400으로 거부). */
     suspend operator fun invoke(guardianId: String, email: String): Result<Guardian> =
         repository.updateGuardianEmail(guardianId, email)
 }

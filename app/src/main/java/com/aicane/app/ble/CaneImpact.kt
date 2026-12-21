@@ -4,7 +4,7 @@ package com.aicane.app.ble
 sealed interface CaneImpact {
     /** 충격 없음 */
     data object Idle : CaneImpact
-    /** 연습 신호. 위치 조회 · 서버 전송 · 문자 발송을 하지 않는다. */
+    /** 연습 신호. 위치 조회 · 서버 전송 · 보호자 알림을 하지 않는다. */
     data class Test(val id: String) : CaneImpact
     /** 넘어짐 감지 */
     data class Fall(val id: String) : CaneImpact

@@ -1,9 +1,7 @@
 package com.aicane.app
 
 import android.content.Context
-import android.content.Intent
 import android.location.Location
-import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -25,9 +22,7 @@ import com.aicane.app.ble.CaneConnectionState
 import com.aicane.app.ble.CaneImpact
 import com.aicane.app.data.remote.interceptor.RetryInterceptor
 import com.aicane.app.di.qualifier.AppClient
-import com.aicane.app.domain.model.Guardian
 import com.aicane.app.domain.usecase.auth.GetCurrentUserIdUseCase
-import com.aicane.app.domain.usecase.guardian.GetGuardiansUseCase
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -64,7 +59,7 @@ fun SosOptions() {
         Switch(checked = sos.armed, enabled = sos.available,
             onCheckedChange = { sos.updateArmed(it) },
             modifier = Modifier.semantics { contentDescription = "충격 후 위치 자동 기록" })
-        Text("충격 후 20초간 취소하지 않으면 휴대폰 위치를 서버에 자동 기록합니다. 보호자 문자는 직접 전송합니다.")
+        Text("충격 후 20초간 취소하지 않으면 휴대폰 위치를 서버에 자동 기록하고, 이메일이 등록된 보호자에게 알림 메일이 발송됩니다.")
     }
 }
 
@@ -73,7 +68,6 @@ class CaneSos @Inject constructor(
     @ApplicationContext private val context: Context,
     private val ble: CaneBleManager,
     private val currentUserId: GetCurrentUserIdUseCase,
-    private val guardians: GetGuardiansUseCase,
     @AppClient retrofit: Retrofit,
     @AppClient client: OkHttpClient,
 ) {
@@ -98,12 +92,9 @@ class CaneSos @Inject constructor(
         private set
     var result by mutableStateOf("")
         private set
-    var contacts by mutableStateOf(emptyList<Guardian>())
-        private set
     var busy by mutableStateOf(false)
         private set
-    private var coordinates = ""
-    /** 팝업이 뜬 시점의 계정. 그 사이 로그아웃·계정 변경이 있으면 기록·연락처 표시를 하지 않는다. */
+    /** 팝업이 뜬 시점의 계정. 그 사이 로그아웃·계정 변경이 있으면 기록하지 않는다. */
     private var alertAccount: String? = null
     private var deadline = 0L
 
@@ -173,8 +164,6 @@ class CaneSos @Inject constructor(
         if (!available || key == last || !(alert.isEmpty() || alert.startsWith("TEST:"))) return
         last = key
         result = ""
-        contacts = emptyList()
-        coordinates = ""
         alertAccount = currentUserId()
         alert = key
         deadline = SystemClock.elapsedRealtime() + AUTO_RECORD_DELAY_MS
@@ -197,8 +186,6 @@ class CaneSos @Inject constructor(
         if (busy) return
         seconds = 0
         alert = ""
-        contacts = emptyList()
-        coordinates = ""
         dismissCount++
     }
 
@@ -219,20 +206,14 @@ class CaneSos @Inject constructor(
         if (busy || result.isNotEmpty() || alert.isEmpty()) return
         seconds = 0
         if (alert.startsWith("TEST:")) {
-            result = "테스트 완료. 위치 조회, 서버 전송, 문자 발송 없음."
+            result = "테스트 완료. 위치 조회, 서버 전송, 보호자 알림 없음."
             return
         }
         if (!alert.startsWith("FALL:")) return
         busy = true
         scope.launch {
             try {
-                val requestEvent = alert
-                launch {
-                    val list = runCatching { withTimeout(9000L) { guardians().getOrThrow() } }.getOrNull()
-                    if (alert == requestEvent && sameAccount(alertAccount, currentUserId())) contacts = list.orEmpty().filter { it.phone.isNotBlank() }
-                }
                 val loc = runCatching { locate() }.getOrNull()
-                if (loc != null) coordinates = " 현재 위치 https://maps.google.com/?q=" + loc.latitude + "," + loc.longitude
                 val account = alertAccount
                 result = when {
                     account == null -> "로그인 상태가 아니어서 기록하지 못했습니다."
@@ -244,7 +225,7 @@ class CaneSos @Inject constructor(
                         }
                         response.body()?.close()
                         response.errorBody()?.close()
-                        if (response.code() == 201) "서버에 SOS를 기록했습니다. 이메일이 등록된 보호자에게 알림 메일이 발송됩니다."
+                        if (response.code() == 201) "SOS를 기록했습니다. 이메일이 등록된 보호자에게 위치가 담긴 알림 메일이 발송됩니다."
                         else "서버 기록 미확인 (HTTP " + response.code() + ")."
                     }
                 }
@@ -253,20 +234,6 @@ class CaneSos @Inject constructor(
             } finally {
                 busy = false
             }
-        }
-    }
-
-    fun compose(context: Context, phone: String) {
-        if (!alert.startsWith("FALL:")) return
-        if (phone.isNotEmpty() && !sameAccount(alertAccount, currentUserId())) {
-            contacts = emptyList()
-            result = "계정이 바뀌었습니다. 번호를 직접 확인하세요."
-            return
-        }
-        val intent = Intent(Intent.ACTION_SENDTO, if (phone.isEmpty()) Uri.parse("smsto:") else Uri.fromParts("smsto", phone, null))
-            .putExtra("sms_body", "AI-Cane 사용자입니다. 도움이 필요합니다. 연락해 주세요." + coordinates)
-        try { context.startActivity(intent) } catch (_: Exception) {
-            result = "문자 앱을 열지 못했습니다. 직접 연락해 주세요."
         }
     }
 
@@ -287,7 +254,6 @@ fun SosDialog(sos: CaneSos) {
     val event = sos.alert
     if (event.isEmpty()) return
     val test = event.startsWith("TEST:")
-    val context = LocalContext.current
     AlertDialog(
         onDismissRequest = {},
         title = { Text(if (test) "SOS 수신 테스트" else "지팡이 충격 감지") },
@@ -295,29 +261,16 @@ fun SosDialog(sos: CaneSos) {
             Column(Modifier.verticalScroll(rememberScrollState()).semantics { liveRegion = LiveRegionMode.Assertive }) {
                 if (sos.seconds > 0) Text(if (test) "연습 종료까지 ${sos.seconds}초" else "위치 자동 기록까지 ${sos.seconds}초")
                 when {
-                    sos.busy -> {
-                        Text("서버 기록 확인 중입니다. 문자는 별도로 전송하세요.")
-                        Button(onClick = { sos.compose(context, "") }) { Text("바로 문자 작성") }
-                    }
-                    sos.result.isNotEmpty() -> {
-                        Text(sos.result)
-                        if (!test) {
-                            Text("문자는 자동 발송되지 않습니다. 문자 앱에서 수신자와 내용을 확인하고 전송해 주세요.")
-                            if (sos.contacts.isEmpty()) Text("보호자 목록을 확인할 수 없으면 번호를 직접 입력하세요.")
-                            if (sos.contacts.isEmpty()) Button(onClick = { sos.compose(context, "") }) { Text("문자 작성") }
-                            sos.contacts.forEach { person ->
-                                Button(onClick = { sos.compose(context, person.phone) }) { Text(person.name + "에게 문자 작성") }
-                            }
-                        }
-                    }
+                    sos.busy -> Text("위치를 확인하고 서버에 기록하는 중입니다.")
+                    sos.result.isNotEmpty() -> Text(sos.result)
                     test -> Text("연습 신호입니다. 위치 조회나 외부 전송은 없습니다.")
-                    else -> Text("도움이 필요하신가요? 확인하면 현재 휴대폰 위치를 서버에 기록하고 보호자 문자 작성을 준비합니다.")
+                    else -> Text("도움이 필요하신가요? 확인하면 현재 휴대폰 위치를 서버에 기록하고 보호자에게 알림 메일을 보냅니다.")
                 }
             }
         },
         confirmButton = {
             if (!sos.busy && sos.result.isEmpty()) Button(onClick = { sos.confirm() }) {
-                Text(if (test) "테스트 확인" else "SOS 기록 및 문자 준비")
+                Text(if (test) "테스트 확인" else "SOS 보내기")
             }
         },
         dismissButton = {

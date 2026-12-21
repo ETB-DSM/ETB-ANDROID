@@ -287,12 +287,10 @@ private fun GuardianRow(guardian: Guardian, onEditEmail: () -> Unit, onDelete: (
         Column(modifier = Modifier.weight(1f)) {
             Text(text = guardian.name, style = BodyMdStrong, color = Ink)
             Spacer(Modifier.height(2.dp))
-            Text(text = guardian.phone, style = Caption, color = TextMute)
-            Spacer(Modifier.height(2.dp))
             Text(
-                text = guardian.email ?: "이메일 미등록 · SOS 메일 알림 없음",
+                text = guardian.email ?: "이메일 미등록 · SOS 알림을 받지 못해요",
                 style = Caption,
-                color = TextMute,
+                color = if (guardian.email == null) Error else TextMute,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -330,7 +328,7 @@ private fun GuardianEmailDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "SOS가 발생하면 이 주소로 알림 메일을 보냅니다. 비우고 저장하면 알림을 받지 않습니다.",
+                    text = "SOS가 발생하면 이 주소로 위치가 담긴 알림 메일을 보냅니다.",
                     style = BodySm,
                     color = TextBody,
                 )

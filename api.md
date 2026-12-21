@@ -234,12 +234,13 @@ Access Token + Refresh Token 재발급 (token rotation).
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
 | name | string | ✓ | 보호자 이름 |
-| phone | string | ✓ | 보호자 전화번호 |
+| email | string | ✓ | 보호자 이메일 (SOS 알림 수신). 2026-12-21부터 필수, `phone`은 보내지 않는다 |
 
 **Response** `201`
 ```json
-{ "guardianId": "uuid", "name": "홍길동", "phone": "010-0000-0000" }
+{ "guardianId": "uuid", "name": "홍길동", "phone": "", "email": "guardian@example.com" }
 ```
+`phone`은 서버에서 Deprecated(항상 `""`)이며 앱은 읽지 않는다.
 
 ---
 
