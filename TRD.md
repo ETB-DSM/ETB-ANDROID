@@ -150,7 +150,8 @@ data class AuthToken(
 data class Guardian(
     val guardianId: String,
     val name: String,
-    val email: String?  // SOS 알림 메일 주소 (예전 데이터만 null)
+    val email: String?,          // SOS 알림 메일 주소 (예전 데이터만 null)
+    val emailVerified: Boolean   // 인증 코드로 확인됨. false면 SOS 메일을 받지 못한다
 )
 
 data class Destination(
@@ -216,8 +217,10 @@ POST /api/v1/auth/logout
 
 #### 보호자
 ```
-POST   /api/v1/guardians
+POST   /api/v1/guardians/email-code   # 보호자 이메일로 인증 코드 발송
+POST   /api/v1/guardians              # name, email, code
 GET    /api/v1/guardians
+PATCH  /api/v1/guardians/:guardianId  # email, code (이메일 변경·인증)
 DELETE /api/v1/guardians/:guardianId
 ```
 

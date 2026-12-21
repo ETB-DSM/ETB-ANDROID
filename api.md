@@ -225,6 +225,36 @@ Access Token + Refresh Token 재발급 (token rotation).
 
 ### 보호자 (Guardian) 🔒
 
+보호자 이메일은 그 주소로 받은 인증 코드를 입력해야 등록·변경된다(2026-12-21). 서버는 인증된 보호자에게만 SOS 메일을 보낸다.
+로그인한 계정 본인의 이메일은 등록할 수 없다. 상세: `docs/2026.12.21_guardian-email-verification.md`, 서버 `api.md`.
+
+공통 에러(앱 문구는 `guardianErrorMessage`)
+
+| 상태 | errorCode | 앱 문구 |
+|------|-----------|---------|
+| 400 | `GUARDIAN_EMAIL_IS_SELF` | 본인 계정 이메일은 보호자로 등록할 수 없어요. |
+| 400 | `INVALID_VERIFY_CODE` | 인증 코드가 맞지 않거나 만료됐어요. 다시 받아 입력해주세요. |
+| 409 | `GUARDIAN_EMAIL_DUPLICATE` | 이미 등록된 보호자 이메일이에요. |
+| 409 | `GUARDIAN_LIMIT_EXCEEDED` | 보호자는 최대 5명까지 등록할 수 있어요. |
+| 429 | `TOO_MANY_REQUESTS` | 잠시 후 다시 시도해주세요. |
+
+#### `POST /api/v1/guardians/email-code`
+
+보호자 이메일로 6자리 인증 코드를 보낸다(등록·이메일 변경·기존 보호자 인증 공통).
+
+**Request Body**
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| email | string | ✓ | 보호자 이메일 |
+
+**Response** `200`
+```json
+{ "message": "인증 코드가 발송되었습니다.", "expiresInSec": 300, "resendAfterSec": 60 }
+```
+
+---
+
 #### `POST /api/v1/guardians`
 
 보호자 등록 (최대 5개).
@@ -235,10 +265,11 @@ Access Token + Refresh Token 재발급 (token rotation).
 |------|------|------|------|
 | name | string | ✓ | 보호자 이름 |
 | email | string | ✓ | 보호자 이메일 (SOS 알림 수신). 2026-12-21부터 필수, `phone`은 보내지 않는다 |
+| code | string | ✓ | `email-code`로 받은 6자리 숫자 |
 
 **Response** `201`
 ```json
-{ "guardianId": "uuid", "name": "홍길동", "phone": "", "email": "guardian@example.com" }
+{ "guardianId": "uuid", "name": "홍길동", "phone": "", "email": "guardian@example.com", "emailVerified": true }
 ```
 `phone`은 서버에서 Deprecated(항상 `""`)이며 앱은 읽지 않는다.
 
@@ -248,7 +279,22 @@ Access Token + Refresh Token 재발급 (token rotation).
 
 보호자 목록 조회.
 
-**Response** `200` — 배열
+**Response** `200` — 배열 (`POST` 응답과 같은 형식. 2026-12-21 이전 보호자는 `emailVerified: false`)
+
+---
+
+#### `PATCH /api/v1/guardians/:guardianId`
+
+보호자 이메일 변경 또는 인증(같은 주소). 앱은 이메일만 수정한다.
+
+**Request Body**
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| email | string | ✓ | 보호자 이메일 (빈 값 불가) |
+| code | string | ✓ | 그 이메일로 받은 6자리 코드 |
+
+**Response** `200` — `POST` 응답과 같은 형식
 
 ---
 

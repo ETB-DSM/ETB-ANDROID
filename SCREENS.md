@@ -114,8 +114,11 @@ before popping the screen.
 - Sub-text: "SOS가 발생하면 보호자에게 위치가 담긴 알림 메일을 보내요." in `body-md`
 - Form card (`ex-auth-form-card`):
   - Name input (`text-input`) — label: "보호자 이름"
-  - Email input (`text-input`, type email, required) — label: "이메일" (no phone number since 2026-12-21)
-- Primary CTA: "등록하기" (`button-primary`, full-width pill)
+  - Email input (`text-input`, type email, required) — label: "이메일" (no phone number since 2026-12-21).
+    The account's own email shows "본인 계정 이메일은 보호자로 등록할 수 없어요." and disables the CTA.
+  - After sending the code: notice "<email>로 인증 코드를 보냈어요…", code input (6 digits, number pad),
+    "인증 코드 다시 받기" text (disabled with a 60s countdown). Changing the email returns to the first step.
+- Primary CTA: "인증 코드 받기" → after sending, "인증하고 등록" (`button-primary`, full-width pill)
 - Secondary: "나중에 등록하기" (`button-subtle`, full-width pill)
 
 ---
@@ -189,7 +192,9 @@ before popping the screen.
   - Card "내 지팡이" (BLE state, no server devices): connected → "AI-Cane …(address)" + "연결됨 · SOS 수신 가능/확인 중" + "연결 해제" (red text);
     connecting/auth → status text + "이어서 하기"; otherwise "연결된 지팡이가 없어요" + "연결하기" (opens Cane Connect)
   - "추가" button (white pill with black border) in section header
-  - Section "보호자": guardian name + email (red "이메일 미등록" for legacy rows) + "이메일" edit + "삭제" button
+  - Section "보호자": guardian name + email + "인증됨" (green) or red "인증 필요 · SOS 알림을 받지 못해요"
+    (red "이메일 미등록" for legacy rows without email) + "이메일" (verified) / "인증하기" (unverified) + "삭제" button.
+    Both open the email dialog: email → "인증 코드 받기" → code (+ resend) → "저장"
   - Logout button at bottom: `button-subtle`, full-width pill, red text
 
 ---

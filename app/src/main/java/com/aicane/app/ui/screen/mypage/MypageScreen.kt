@@ -29,6 +29,7 @@ import com.aicane.app.ui.component.BackButton
 import com.aicane.app.ui.component.FullWidthPillButton
 import com.aicane.app.ui.component.PillButtonVariant
 import com.aicane.app.ui.screen.destination.DeleteConfirmDialog
+import com.aicane.app.ui.screen.setup.ResendCodeText
 import com.aicane.app.ui.theme.*
 
 @Composable
@@ -46,8 +47,14 @@ fun MypageScreen(
             guardian = guardian,
             errorMessage = uiState.emailEditError,
             isSaving = uiState.isSavingEmail,
-            onSave = { viewModel.saveGuardianEmail(it) },
-            onDismiss = { viewModel.cancelEditGuardianEmail() },
+            codeSentTo = uiState.codeSentTo,
+            codeExpiresMin = uiState.codeExpiresMin,
+            resendRemainingSec = uiState.resendRemainingSec,
+            isSendingCode = uiState.isSendingCode,
+            onEmailChange = viewModel::onGuardianEmailChanged,
+            onSendCode = viewModel::sendGuardianCode,
+            onSave = viewModel::saveGuardianEmail,
+            onDismiss = viewModel::cancelEditGuardianEmail,
         )
     }
 
@@ -287,16 +294,23 @@ private fun GuardianRow(guardian: Guardian, onEditEmail: () -> Unit, onDelete: (
         Column(modifier = Modifier.weight(1f)) {
             Text(text = guardian.name, style = BodyMdStrong, color = Ink)
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = guardian.email ?: "이메일 미등록 · SOS 알림을 받지 못해요",
-                style = Caption,
-                color = if (guardian.email == null) Error else TextMute,
-            )
+            if (guardian.email == null) {
+                Text(text = "이메일 미등록 · SOS 알림을 받지 못해요", style = Caption, color = Error)
+            } else {
+                Text(text = guardian.email, style = Caption, color = TextMute)
+                Text(
+                    // SOS 메일은 인증된 보호자에게만 간다(서버).
+                    text = if (guardian.emailVerified) "인증됨" else "인증 필요 · SOS 알림을 받지 못해요",
+                    style = Caption,
+                    color = if (guardian.emailVerified) Success else Error,
+                )
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(
-                text = "이메일",
-                style = BodySm,
+                // 미인증 보호자는 같은 다이얼로그에서 지금 주소로 코드를 받아 인증한다.
+                text = if (guardian.emailVerified) "이메일" else "인증하기",
+                style = if (guardian.emailVerified) BodySm else BodySmStrong,
                 color = Ink,
                 modifier = Modifier.clickable { onEditEmail() },
             )
@@ -310,15 +324,27 @@ private fun GuardianRow(guardian: Guardian, onEditEmail: () -> Unit, onDelete: (
     }
 }
 
+/**
+ * 보호자 이메일 수정·인증. 1단계: 이메일 입력 → "인증 코드 받기". 2단계: 코드 입력(+ 다시 받기) → "저장".
+ * 코드를 받은 뒤 이메일을 바꾸면 1단계로 돌아간다(ViewModel.onGuardianEmailChanged).
+ */
 @Composable
 private fun GuardianEmailDialog(
     guardian: Guardian,
     errorMessage: String,
     isSaving: Boolean,
-    onSave: (String) -> Unit,
+    codeSentTo: String?,
+    codeExpiresMin: Int,
+    resendRemainingSec: Int,
+    isSendingCode: Boolean,
+    onEmailChange: (String) -> Unit,
+    onSendCode: (String) -> Unit,
+    onSave: (email: String, code: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var email by remember(guardian.guardianId) { mutableStateOf(guardian.email.orEmpty()) }
+    var code by remember(guardian.guardianId, codeSentTo) { mutableStateOf("") }
+    val codeStep = codeSentTo != null
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Canvas,
@@ -328,25 +354,53 @@ private fun GuardianEmailDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "SOS가 발생하면 이 주소로 위치가 담긴 알림 메일을 보냅니다.",
+                    text = "SOS가 발생하면 이 주소로 위치가 담긴 알림 메일을 보냅니다. 이 주소로 받은 인증 코드를 입력해야 저장돼요.",
                     style = BodySm,
                     color = TextBody,
                 )
                 AiCaneTextField(
                     value = email,
-                    onValueChange = { email = it },
+                    onValueChange = { email = it; onEmailChange(it) },
                     label = "",
                     placeholder = "guardian@example.com",
                     keyboardType = KeyboardType.Email,
-                    isError = errorMessage.isNotEmpty(),
+                    isError = !codeStep && errorMessage.isNotEmpty(),
                     errorMessage = errorMessage,
                     enabled = !isSaving,
                 )
+                if (codeStep) {
+                    Text(
+                        text = "${codeSentTo}로 인증 코드를 보냈어요. (${codeExpiresMin}분 이내)",
+                        style = Caption,
+                        color = TextBody,
+                    )
+                    AiCaneTextField(
+                        value = code,
+                        onValueChange = { input -> code = input.filter(Char::isDigit).take(6) },
+                        label = "",
+                        placeholder = "인증 코드 6자리",
+                        keyboardType = KeyboardType.NumberPassword,
+                        isError = errorMessage.isNotEmpty(),
+                        errorMessage = errorMessage,
+                        enabled = !isSaving,
+                    )
+                    ResendCodeText(
+                        remainingSec = resendRemainingSec,
+                        sending = isSendingCode,
+                        onResend = { onSendCode(email) },
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(email) }, enabled = !isSaving) {
-                Text(text = "저장", style = BodySmStrong, color = Ink)
+            if (codeStep) {
+                TextButton(onClick = { onSave(email, code) }, enabled = !isSaving && code.length == 6) {
+                    Text(text = "저장", style = BodySmStrong, color = Ink)
+                }
+            } else {
+                TextButton(onClick = { onSendCode(email) }, enabled = !isSendingCode) {
+                    Text(text = if (isSendingCode) "보내는 중…" else "인증 코드 받기", style = BodySmStrong, color = Ink)
+                }
             }
         },
         dismissButton = {
