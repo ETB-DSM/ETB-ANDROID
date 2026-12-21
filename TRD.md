@@ -150,7 +150,7 @@ data class AuthToken(
 data class Guardian(
     val guardianId: String,
     val name: String,
-    val phone: String
+    val email: String?  // SOS 알림 메일 주소 (예전 데이터만 null)
 )
 
 data class Destination(

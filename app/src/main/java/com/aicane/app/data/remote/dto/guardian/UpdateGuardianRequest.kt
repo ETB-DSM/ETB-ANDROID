@@ -2,7 +2,7 @@ package com.aicane.app.data.remote.dto.guardian
 
 import kotlinx.serialization.Serializable
 
-/** PATCH 요청. email은 기본값이 없어 ""(삭제)도 항상 전송된다. */
+/** PATCH 요청. 이메일만 수정한다(빈 값은 서버가 400으로 거부). */
 @Serializable
 data class UpdateGuardianRequest(
     val email: String,

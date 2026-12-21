@@ -5,7 +5,7 @@ import com.aicane.app.domain.repository.GuardianRepository
 import javax.inject.Inject
 
 class RegisterGuardianUseCase @Inject constructor(private val repository: GuardianRepository) {
-    /** email은 선택. 없으면 null. */
-    suspend operator fun invoke(name: String, phone: String, email: String?): Result<Guardian> =
-        repository.registerGuardian(name, phone, email)
+    /** SOS 알림은 이메일로만 보내므로 email은 필수다. */
+    suspend operator fun invoke(name: String, email: String): Result<Guardian> =
+        repository.registerGuardian(name, email)
 }

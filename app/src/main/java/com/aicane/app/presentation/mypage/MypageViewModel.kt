@@ -101,13 +101,18 @@ class MypageViewModel @Inject constructor(
         _uiState.update { it.copy(guardianToEditEmail = null, emailEditError = "") }
     }
 
-    /** 빈 값으로 저장하면 이메일을 삭제한다(SOS 메일 알림 해제). */
+    /** 보호자 이메일 수정. 빈 값은 허용하지 않는다. */
     fun saveGuardianEmail(input: String) {
         val state = _uiState.value
         val guardian = state.guardianToEditEmail ?: return
         if (state.isSavingEmail) return
         val email = input.trim()
-        if (email.isNotEmpty() && !EmailValidator.isValid(email)) {
+        // 이메일은 SOS 알림의 유일한 수단이라 비울 수 없다(서버도 ""를 400으로 거부).
+        if (email.isEmpty()) {
+            _uiState.update { it.copy(emailEditError = "이메일을 입력해주세요.") }
+            return
+        }
+        if (!EmailValidator.isValid(email)) {
             _uiState.update { it.copy(emailEditError = "이메일 형식이 올바르지 않습니다.") }
             return
         }
