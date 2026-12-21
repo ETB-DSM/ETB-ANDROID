@@ -20,6 +20,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aicane.app.LocalCaneSos
 import com.aicane.app.ble.CaneConnectionState
 import com.aicane.app.domain.model.Guardian
@@ -38,6 +41,17 @@ fun MypageScreen(
     onNavigateToAddGuardian: () -> Unit,
     viewModel: MypageViewModel = hiltViewModel(),
 ) {
+    // 보호자 등록·지팡이 연결 화면에서 돌아오거나 앱으로 복귀할 때마다 다시 불러온다.
+    // 처음 표시될 때도 ON_RESUME이 오므로 ViewModel init에서는 불러오지 않는다.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.load()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val uiState by viewModel.uiState.collectAsState()
     val caneState by viewModel.caneState.collectAsState()
 
