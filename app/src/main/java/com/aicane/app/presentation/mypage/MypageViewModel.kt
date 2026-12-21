@@ -42,7 +42,8 @@ class MypageViewModel @Inject constructor(
         val userName: String = "",
         val userEmail: String = "",
         val guardians: List<Guardian> = emptyList(),
-        val isLoading: Boolean = false,
+        // 첫 ON_RESUME의 load() 전에 빈 상태가 보이지 않도록 처음에는 로딩으로 둔다.
+        val isLoading: Boolean = true,
         val errorMessage: String = "",
         val guardianToDelete: Guardian? = null,
         val guardianToEditEmail: Guardian? = null,
@@ -59,10 +60,10 @@ class MypageViewModel @Inject constructor(
     private val _events = Channel<MypageEvent>()
     val events: Flow<MypageEvent> = _events.receiveAsFlow()
 
-    init {
-        load()
-    }
+    /** 보호자 목록을 한 번이라도 받았는지. 다시 불러올 때는 스피너 대신 기존 목록을 유지한다. */
+    private var guardiansLoaded = false
 
+    /** 화면이 다시 보일 때마다(ON_RESUME) 호출된다. */
     fun load() {
         val (name, email) = getUserInfoUseCase()
         _uiState.update { it.copy(userName = name, userEmail = email) }
@@ -74,9 +75,10 @@ class MypageViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = "") }
+            _uiState.update { it.copy(isLoading = !guardiansLoaded, errorMessage = "") }
 
             val guardianResult = getGuardiansUseCase()
+            if (guardianResult.isSuccess) guardiansLoaded = true
 
             val error = guardianResult.exceptionOrNull()
             _uiState.update {
