@@ -9,6 +9,5 @@ val AiCaneShapes = Shapes(
     small      = RoundedCornerShape(12.dp),
     medium     = RoundedCornerShape(16.dp),  // cards
     large      = RoundedCornerShape(999.dp), // pill buttons
-    // Material3 AlertDialog의 기본 모양. 원형 아이콘 버튼은 CircleShape를 직접 쓴다.
-    extraLarge = RoundedCornerShape(28.dp),  // dialogs
+    extraLarge = RoundedCornerShape(28.dp),  // dialogs (Material3 AlertDialog default)
 )
