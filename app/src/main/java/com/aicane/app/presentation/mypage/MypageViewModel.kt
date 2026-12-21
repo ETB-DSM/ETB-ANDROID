@@ -42,7 +42,8 @@ class MypageViewModel @Inject constructor(
         val userName: String = "",
         val userEmail: String = "",
         val guardians: List<Guardian> = emptyList(),
-        val isLoading: Boolean = false,
+        // 첫 ON_RESUME의 load() 전에 빈 상태가 보이지 않도록 처음에는 로딩으로 둔다.
+        val isLoading: Boolean = true,
         val errorMessage: String = "",
         val guardianToDelete: Guardian? = null,
         val guardianToEditEmail: Guardian? = null,
