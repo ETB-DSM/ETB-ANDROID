@@ -18,6 +18,7 @@ import com.aicane.app.domain.usecase.guardian.UpdateGuardianEmailUseCase
 import com.aicane.app.domain.validation.EmailValidator
 import com.aicane.app.domain.validation.isSelfEmail
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -107,6 +109,9 @@ class MypageViewModel @Inject constructor(
     fun cancelDeleteGuardian()                { _uiState.update { it.copy(guardianToDelete = null) } }
 
     private var resendTimer: Job? = null
+    /** 진행 중인 코드 발송과 그 주소. 이메일을 바꾸거나 다이얼로그를 닫으면 취소해, 늦은 응답이 코드 단계를 열지 않게 한다. */
+    private var sendJob: Job? = null
+    private var sendingTo: String? = null
 
     /** 이메일 수정 또는 미인증 보호자 인증("인증하기"). 같은 다이얼로그를 지금 이메일이 채워진 상태로 연다. */
     fun startEditGuardianEmail(guardian: Guardian) {
@@ -122,8 +127,10 @@ class MypageViewModel @Inject constructor(
 
     /** 코드를 보낸 뒤 이메일을 바꾸면 코드 단계를 처음으로 되돌린다. */
     fun onGuardianEmailChanged(input: String) {
+        val trimmed = input.trim()
         val sentTo = _uiState.value.codeSentTo
-        if (sentTo != null && input.trim() != sentTo) resetCodeStep()
+        val sendingOther = sendJob?.isActive == true && trimmed != sendingTo
+        if ((sentTo != null && trimmed != sentTo) || sendingOther) resetCodeStep()
         _uiState.update { it.copy(emailEditError = "") }
     }
 
@@ -136,10 +143,12 @@ class MypageViewModel @Inject constructor(
             _uiState.update { it.copy(emailEditError = message) }
             return
         }
-        viewModelScope.launch {
+        sendingTo = email
+        sendJob = viewModelScope.launch {
             _uiState.update { it.copy(isSendingCode = true, emailEditError = "") }
             sendGuardianCodeUseCase(email)
                 .onSuccess { sent ->
+                    if (!isActive) return@onSuccess
                     _uiState.update {
                         it.copy(
                             isSendingCode = false,
@@ -150,6 +159,8 @@ class MypageViewModel @Inject constructor(
                     startResendTimer(sent.resendAfterSec)
                 }
                 .onFailure { error ->
+                    // 이메일 변경·다이얼로그 닫기로 취소된 요청은 안내하지 않는다.
+                    if (error is CancellationException) return@onFailure
                     _uiState.update {
                         it.copy(isSendingCode = false, emailEditError = (error as? GuardianException)?.message ?: "인증 코드를 보내지 못했습니다.")
                     }
@@ -167,6 +178,7 @@ class MypageViewModel @Inject constructor(
     }
 
     private fun resetCodeStep() {
+        sendJob?.cancel()
         resendTimer?.cancel()
         _uiState.update { it.copy(codeSentTo = null, resendRemainingSec = 0, isSendingCode = false) }
     }

@@ -111,7 +111,7 @@ before popping the screen.
 **Layout** (white background):
 - Progress indicator: Step 2 of 2
 - Headline: "보호자 등록" in `display-md`
-- Sub-text: "SOS가 발생하면 보호자에게 위치가 담긴 알림 메일을 보내요." in `body-md`
+- Sub-text: "SOS가 발생하면 보호자에게 위치가 담긴 알림 메일을 보내요. / 보호자 메일로 받은 인증 코드를 입력하면 등록돼요." in `body-md`
 - Form card (`ex-auth-form-card`):
   - Name input (`text-input`) — label: "보호자 이름"
   - Email input (`text-input`, type email, required) — label: "이메일" (no phone number since 2026-12-21).
