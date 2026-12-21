@@ -52,17 +52,10 @@ class AuthRepositoryImpl @Inject constructor(
         }
 
     // 재설치 시에도 로컬이 아닌 서버 등록 상태로 온보딩 필요 여부를 판단한다.
+    // 로컬 기기 ID 동기화는 getDevices()가 한다.
     private suspend fun resolveIsFirst(): Boolean =
         deviceRepository.getDevices().fold(
-            onSuccess = { devices ->
-                val existing = devices.firstOrNull()
-                if (existing != null) {
-                    tokenStorage.deviceId = existing.deviceId
-                    false
-                } else {
-                    true
-                }
-            },
+            onSuccess = { devices -> devices.isEmpty() },
             onFailure = { tokenStorage.deviceId == null },
         )
 
@@ -73,4 +66,12 @@ class AuthRepositoryImpl @Inject constructor(
 
     override fun getUserInfo(): Pair<String, String> =
         Pair(tokenStorage.userName ?: "", tokenStorage.userEmail ?: "")
+
+    override suspend fun refreshUserInfo(): Result<Pair<String, String>> = runCatching {
+        val me = authApi.getMe()
+        tokenStorage.userId    = me.userId
+        tokenStorage.userName  = me.nickname
+        tokenStorage.userEmail = me.email
+        Pair(me.nickname, me.email)
+    }
 }

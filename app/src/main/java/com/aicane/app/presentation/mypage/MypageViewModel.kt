@@ -6,6 +6,7 @@ import com.aicane.app.domain.model.Device
 import com.aicane.app.domain.model.Guardian
 import com.aicane.app.domain.usecase.auth.GetUserInfoUseCase
 import com.aicane.app.domain.usecase.auth.LogoutUseCase
+import com.aicane.app.domain.usecase.auth.RefreshUserInfoUseCase
 import com.aicane.app.domain.usecase.device.DeleteDeviceUseCase
 import com.aicane.app.domain.usecase.device.GetDevicesUseCase
 import com.aicane.app.domain.usecase.guardian.DeleteGuardianUseCase
@@ -36,6 +37,7 @@ class MypageViewModel @Inject constructor(
     private val updateGuardianEmailUseCase: UpdateGuardianEmailUseCase,
     private val logoutUseCase: LogoutUseCase,
     private val getUserInfoUseCase: GetUserInfoUseCase,
+    private val refreshUserInfoUseCase: RefreshUserInfoUseCase,
 ) : ViewModel() {
 
     data class UiState(
@@ -68,8 +70,16 @@ class MypageViewModel @Inject constructor(
 
     fun load() {
         val (name, email) = getUserInfoUseCase()
+        _uiState.update { it.copy(userName = name, userEmail = email) }
+        // 서버 사용자 정보가 우선. 기기·보호자 로딩을 늦추지 않도록 별도로 실행하고,
+        // 실패(구버전 서버·오프라인)하면 로컬 값을 유지한다.
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = "", userName = name, userEmail = email) }
+            refreshUserInfoUseCase().onSuccess { (serverName, serverEmail) ->
+                _uiState.update { it.copy(userName = serverName, userEmail = serverEmail) }
+            }
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = "") }
 
             val deviceResult   = getDevicesUseCase()
             val guardianResult = getGuardiansUseCase()

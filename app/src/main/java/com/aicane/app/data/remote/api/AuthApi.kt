@@ -3,10 +3,12 @@ package com.aicane.app.data.remote.api
 import com.aicane.app.data.remote.dto.auth.GoogleLoginRequest
 import com.aicane.app.data.remote.dto.auth.LoginRequest
 import com.aicane.app.data.remote.dto.auth.LoginResponse
+import com.aicane.app.data.remote.dto.auth.MeResponse
 import com.aicane.app.data.remote.dto.auth.ResendCodeRequest
 import com.aicane.app.data.remote.dto.auth.SignupRequest
 import com.aicane.app.data.remote.dto.auth.VerifyEmailRequest
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.POST
 
 interface AuthApi {
@@ -27,4 +29,7 @@ interface AuthApi {
 
     @POST("api/v1/auth/logout")
     suspend fun logout()
+
+    @GET("api/v1/users/me")
+    suspend fun getMe(): MeResponse
 }
