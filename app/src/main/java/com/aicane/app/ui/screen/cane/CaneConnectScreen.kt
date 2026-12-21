@@ -51,12 +51,34 @@ import com.aicane.app.ui.component.BackButton
 import com.aicane.app.ui.component.CodeInput
 import com.aicane.app.ui.component.FullWidthPillButton
 import com.aicane.app.ui.component.PillButtonVariant
+import com.aicane.app.ui.component.StepIndicator
 import com.aicane.app.ui.theme.*
 
+/**
+ * 온보딩 1단계로 쓸 때 다음 단계로 넘어가는 동작. null이면 일반 모드.
+ * 연결 전 화면(LightScaffold)은 "나중에 연결", 연결 완료 화면(ReadyContent)은 "다음"으로 이 동작을 호출한다.
+ */
+private val LocalOnboardingNext = compositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * 지팡이 BLE 연결 화면.
+ * [onboardingNext]가 있으면 온보딩 1/2단계로 동작한다(뒤로 가기 대신 단계 표시, 하단에 건너뛰기·다음 버튼).
+ */
 @Composable
 fun CaneConnectScreen(
     onBack: () -> Unit,
+    onboardingNext: (() -> Unit)? = null,
     viewModel: CaneConnectViewModel = hiltViewModel(),
+) {
+    CompositionLocalProvider(LocalOnboardingNext provides onboardingNext) {
+        CaneConnectContent(onBack = onBack, viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun CaneConnectContent(
+    onBack: () -> Unit,
+    viewModel: CaneConnectViewModel,
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
@@ -203,8 +225,9 @@ private fun LightScaffold(
             .imePadding()
             .padding(horizontal = 24.dp),
     ) {
+        val onboardingNext = LocalOnboardingNext.current
         Spacer(Modifier.height(24.dp))
-        BackButton(onClick = onBack)
+        if (onboardingNext != null) StepIndicator(current = 1, total = 2) else BackButton(onClick = onBack)
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -212,7 +235,12 @@ private fun LightScaffold(
                 .verticalScroll(rememberScrollState()),
             content = content,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = bottom)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            bottom()
+            if (onboardingNext != null) {
+                FullWidthPillButton(text = "나중에 연결", onClick = onboardingNext, variant = PillButtonVariant.Subtle)
+            }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -437,7 +465,7 @@ private fun AuthContent(
                 .padding(top = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // DeviceScreen과 같은 눈물방울 아이콘
+            // 눈물방울 아이콘
             Box(
                 modifier = Modifier
                     .size(56.dp)
@@ -491,6 +519,7 @@ private fun ReadyContent(
     lastResponse: CaneResponse?,
     onDisconnect: () -> Unit,
 ) {
+    val onboardingNext = LocalOnboardingNext.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -506,7 +535,8 @@ private fun ReadyContent(
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 30.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            BackButton(onClick = onBack, isDark = true)
+            // 온보딩에서는 뒤로 갈 화면이 없으므로 뒤로 가기 대신 아래 "다음" 버튼으로 진행한다.
+            if (onboardingNext == null) BackButton(onClick = onBack, isDark = true)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -574,7 +604,11 @@ private fun ReadyContent(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            FullWidthPillButton(text = "돌아가기", onClick = onBack)
+            if (onboardingNext != null) {
+                FullWidthPillButton(text = "다음", onClick = onboardingNext)
+            } else {
+                FullWidthPillButton(text = "돌아가기", onClick = onBack)
+            }
             com.aicane.app.SosOptions()
             FullWidthPillButton(text = "연결 해제", onClick = onDisconnect, variant = PillButtonVariant.Danger)
         }

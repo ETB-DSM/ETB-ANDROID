@@ -181,32 +181,6 @@ fun NavigationScreen(
                         }
                     }
 
-                    val deviceStatus = uiState.deviceStatus
-                    if (deviceStatus != null) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(CanvasSoft)
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(text = "${deviceStatus.battery}%", style = BodySmStrong, color = Ink)
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (deviceStatus.connected) Ink else TextMute),
-                            )
-                            Text(
-                                text = if (deviceStatus.connected) "연결됨" else "연결 끊김",
-                                style = BodySm,
-                                color = TextBody,
-                            )
-                        }
-                    }
-
                     val caneResult = uiState.caneResult
                     if (caneResult != null) {
                         Spacer(Modifier.height(16.dp))

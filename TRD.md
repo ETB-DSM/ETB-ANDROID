@@ -37,7 +37,7 @@ Domain은 Android 의존성 없는 순수 Kotlin.
 app/
   ├── presentation/
   │   ├── auth/          # 회원가입, 이메일 인증, 로그인
-  │   ├── device/        # 디바이스 등록·목록
+  │   ├── cane/          # 지팡이 BLE 연결 (서버 기기 등록 없음)
   │   ├── guardian/      # 보호자 등록·목록
   │   ├── destination/   # 목적지 등록·목록·선택
   │   └── navigation/    # 길안내 세션, action 계산·전송
@@ -61,7 +61,6 @@ DB 없음. EncryptedSharedPreferences만 사용.
 | accessToken | API 요청 Authorization 헤더 |
 | refreshToken | 토큰 갱신 |
 | userId | 서버 발급 UUID, 이후 요청에 재사용 |
-| deviceId | 등록된 디바이스 ID |
 
 ## 인증 설계
 
@@ -148,11 +147,6 @@ data class AuthToken(
     val refreshToken: String
 )
 
-data class Device(
-    val deviceId: String,
-    val name: String
-)
-
 data class Guardian(
     val guardianId: String,
     val name: String,
@@ -218,11 +212,7 @@ POST /api/v1/auth/logout
 ```
 
 #### 디바이스
-```
-POST   /api/v1/devices
-GET    /api/v1/devices
-DELETE /api/v1/devices/:deviceId
-```
+앱 미사용 (2026-12-20). 지팡이는 BLE로만 연결하며 서버에 기기를 등록하지 않는다. 서버의 `/api/v1/devices*`는 구버전 호환용으로만 남아 있다.
 
 #### 보호자
 ```

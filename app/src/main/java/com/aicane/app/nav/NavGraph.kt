@@ -2,6 +2,7 @@ package com.aicane.app.nav
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -22,8 +23,6 @@ import com.aicane.app.presentation.destination.DestinationListEvent
 import com.aicane.app.presentation.destination.DestinationListViewModel
 import com.aicane.app.presentation.destination.DestinationRegEvent
 import com.aicane.app.presentation.destination.DestinationRegViewModel
-import com.aicane.app.presentation.device.DeviceEvent
-import com.aicane.app.presentation.device.DeviceViewModel
 import com.aicane.app.presentation.guardian.GuardianEvent
 import com.aicane.app.presentation.guardian.GuardianViewModel
 import com.aicane.app.presentation.mypage.MypageEvent
@@ -41,7 +40,6 @@ import com.aicane.app.ui.screen.destination.SearchScreen
 import com.aicane.app.ui.screen.mypage.MypageScreen
 import com.aicane.app.ui.screen.navigation.NavigationEndScreen
 import com.aicane.app.ui.screen.navigation.NavigationScreen
-import com.aicane.app.ui.screen.setup.DeviceScreen
 import com.aicane.app.ui.screen.setup.GuardianScreen
 
 @Composable
@@ -74,7 +72,7 @@ fun NavGraph(
                 viewModel.events.collect { event ->
                     when (event) {
                         is LoginEvent.NavigateAfterLogin -> {
-                            val dest = if (event.isFirst) Screen.Device.createRoute() else Screen.DestinationList.route
+                            val dest = if (event.isFirst) Screen.OnboardingCane.route else Screen.DestinationList.route
                             navController.navigate(dest) { popUpTo(Screen.Login.route) { inclusive = true } }
                         }
                     }
@@ -93,7 +91,7 @@ fun NavGraph(
                         is SignupEvent.NavigateToVerify ->
                             navController.navigate(Screen.Verify.createRoute(event.email))
                         is SignupEvent.NavigateComplete ->
-                            navController.navigate(Screen.Device.createRoute()) {
+                            navController.navigate(Screen.OnboardingCane.route) {
                                 popUpTo(Screen.Signup.route) { inclusive = true }
                             }
                     }
@@ -126,29 +124,10 @@ fun NavGraph(
                 viewModel = viewModel,
             )
         }
-        composable(
-            route = Screen.Device.route,
-            arguments = listOf(navArgument("standalone") { type = NavType.BoolType; defaultValue = false }),
-        ) { backStackEntry ->
-            val standalone = backStackEntry.arguments?.getBoolean("standalone") ?: false
-            val viewModel: DeviceViewModel = hiltViewModel()
-            LaunchedEffect(viewModel) {
-                viewModel.events.collect { event ->
-                    when (event) {
-                        DeviceEvent.Registered ->
-                            if (standalone) {
-                                navController.popBackStack()
-                            } else {
-                                navController.navigate(Screen.Guardian.createRoute())
-                            }
-                    }
-                }
-            }
-            DeviceScreen(
-                standalone = standalone,
-                onBack     = { navController.popBackStack() },
-                viewModel  = viewModel,
-            )
+        composable(Screen.OnboardingCane.route) {
+            // 온보딩 1단계는 이전 화면이 없으므로, 화면 안의 "돌아가기"류 버튼도 다음 단계로 보낸다.
+            val toGuardian = remember(navController) { { navController.navigate(Screen.Guardian.createRoute()) } }
+            CaneConnectScreen(onBack = toGuardian, onboardingNext = toGuardian)
         }
         composable(
             route = Screen.Guardian.route,
@@ -163,8 +142,9 @@ fun NavGraph(
                             if (standalone) {
                                 navController.popBackStack()
                             } else {
+                                viewModel.completeOnboarding()
                                 navController.navigate(Screen.DestinationList.route) {
-                                    popUpTo(Screen.Device.route) { inclusive = true }
+                                    popUpTo(Screen.OnboardingCane.route) { inclusive = true }
                                 }
                             }
                     }
@@ -172,8 +152,9 @@ fun NavGraph(
             }
             GuardianScreen(
                 onSkip = {
+                    viewModel.completeOnboarding()
                     navController.navigate(Screen.DestinationList.route) {
-                        popUpTo(Screen.Device.route) { inclusive = true }
+                        popUpTo(Screen.OnboardingCane.route) { inclusive = true }
                     }
                 },
                 standalone = standalone,
@@ -317,7 +298,7 @@ fun NavGraph(
             }
             MypageScreen(
                 onBack             = { navController.popBackStack() },
-                onNavigateToAddDevice   = { navController.navigate(Screen.Device.createRoute(standalone = true)) },
+                onNavigateToCaneConnect = { navController.navigate(Screen.CaneConnect.route) },
                 onNavigateToAddGuardian = { navController.navigate(Screen.Guardian.createRoute(standalone = true)) },
                 viewModel = viewModel,
             )

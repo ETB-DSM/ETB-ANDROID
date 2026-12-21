@@ -20,7 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.aicane.app.domain.model.Device
+import com.aicane.app.LocalCaneSos
+import com.aicane.app.ble.CaneConnectionState
 import com.aicane.app.domain.model.Guardian
 import com.aicane.app.presentation.mypage.MypageViewModel
 import com.aicane.app.ui.component.AiCaneTextField
@@ -33,20 +34,12 @@ import com.aicane.app.ui.theme.*
 @Composable
 fun MypageScreen(
     onBack: () -> Unit,
-    onNavigateToAddDevice: () -> Unit,
+    onNavigateToCaneConnect: () -> Unit,
     onNavigateToAddGuardian: () -> Unit,
     viewModel: MypageViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
-
-    uiState.deviceToDelete?.let { device ->
-        DeleteConfirmDialog(
-            title = "\"${device.name}\" 기기를 삭제할까요?",
-            message = "삭제한 기기는 복구할 수 없어요.",
-            onConfirm = { viewModel.deleteDevice() },
-            onDismiss = { viewModel.cancelDeleteDevice() },
-        )
-    }
+    val caneState by viewModel.caneState.collectAsState()
 
     uiState.guardianToEditEmail?.let { guardian ->
         GuardianEmailDialog(
@@ -120,7 +113,7 @@ fun MypageScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val deviceChip = if (uiState.devices.isNotEmpty()) "지팡이 ${uiState.devices.size}대 연결됨" else "지팡이 미연결"
+                    val deviceChip = if (caneState is CaneConnectionState.Ready) "지팡이 연결됨" else "지팡이 미연결"
                     val guardChip  = if (uiState.guardians.isNotEmpty()) "보호자 ${uiState.guardians.size}명 등록됨" else "보호자 미등록"
                     listOf(deviceChip, guardChip).forEach { label ->
                         Box(
@@ -147,17 +140,12 @@ fun MypageScreen(
                     CircularProgressIndicator(color = Ink)
                 }
             } else {
-                ListSectionCard(
-                    title = "등록된 지팡이",
-                    isEmpty = uiState.devices.isEmpty(),
-                    emptyText = "등록된 지팡이가 없어요",
-                    canAdd = uiState.canAddDevice,
-                    onAdd = onNavigateToAddDevice,
-                ) {
-                    uiState.devices.forEach { device ->
-                        DeviceRow(device = device, onDelete = { viewModel.confirmDeleteDevice(device) })
-                    }
-                }
+                MyCaneCard(
+                    state = caneState,
+                    sosAvailable = LocalCaneSos.current.available,
+                    onConnect = onNavigateToCaneConnect,
+                    onDisconnect = viewModel::disconnectCane,
+                )
 
                 ListSectionCard(
                     title = "보호자",
@@ -235,24 +223,57 @@ private fun ListSectionCard(
     }
 }
 
+/** 내 지팡이(BLE) 카드. 지팡이는 서버에 등록하지 않고 BLE 연결 상태로만 보여준다. */
 @Composable
-private fun DeviceRow(device: Device, onDelete: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+private fun MyCaneCard(
+    state: CaneConnectionState,
+    sosAvailable: Boolean,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val (title, detail) = when (state) {
+        is CaneConnectionState.Ready ->
+            "${state.device.name} …${state.device.shortAddress}" to
+                (if (sosAvailable) "연결됨 · SOS 수신 가능" else "연결됨 · SOS 수신 확인 중")
+        is CaneConnectionState.Connecting -> "연결 중…" to "${state.device.name} …${state.device.shortAddress}"
+        is CaneConnectionState.Reconnecting -> "다시 연결하는 중…" to "${state.device.name} …${state.device.shortAddress}"
+        is CaneConnectionState.AwaitingAuth, is CaneConnectionState.Authenticating ->
+            "인증이 필요해요" to "지팡이의 8자리 코드를 입력해주세요"
+        else -> "연결된 지팡이가 없어요" to "지팡이를 켜고 연결해주세요"
+    }
+    val ready = state is CaneConnectionState.Ready
+    val busy = state is CaneConnectionState.Connecting || state is CaneConnectionState.Reconnecting ||
+        state is CaneConnectionState.AwaitingAuth || state is CaneConnectionState.Authenticating
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CanvasSoft)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column {
-            Text(text = device.name, style = BodyMdStrong, color = Ink)
-            Spacer(Modifier.height(2.dp))
-            Text(text = device.deviceId, style = Caption, color = TextMute)
+        Text(text = "내 지팡이", style = BodySmStrong, color = TextBody)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = BodyMdStrong, color = Ink)
+                Spacer(Modifier.height(2.dp))
+                Text(text = detail, style = Caption, color = TextMute)
+            }
+            Text(
+                text = when {
+                    ready -> "연결 해제"
+                    busy -> "이어서 하기"
+                    else -> "연결하기"
+                },
+                style = BodySm,
+                color = if (ready) Error else Ink,
+                modifier = Modifier.clickable { if (ready) onDisconnect() else onConnect() },
+            )
         }
-        Text(
-            text = "해제",
-            style = BodySm,
-            color = Error,
-            modifier = Modifier.clickable { onDelete() },
-        )
     }
 }
 

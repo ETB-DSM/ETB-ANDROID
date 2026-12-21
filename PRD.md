@@ -3,7 +3,7 @@
 ## 프로젝트 개요
 
 AI-Cane은 시각장애인의 독립 보행을 지원하는 Orange Pi 5 Plus 기반 스마트 지팡이 시스템이다.
-Android 앱은 인증, 디바이스·보호자·목적지 관리, 길안내 action 계산 및 서버 전송을 담당한다.
+Android 앱은 인증, 지팡이 BLE 연결, 보호자·목적지 관리, 길안내 action 계산 및 서버 전송을 담당한다.
 
 Orange Pi는 센서(LiDAR, GPS, 카메라, MPU6050)와 진동 모터를 직접 제어하며,
 앱이 서버를 통해 전달하는 navigation action을 기반으로 방향 피드백을 제공한다.
@@ -14,7 +14,7 @@ Orange Pi는 센서(LiDAR, GPS, 카메라, MPU6050)와 진동 모터를 직접 �
 Android App → REST API Server ← Orange Pi 5 Plus
 ```
 
-- 앱: 인증(JWT), 디바이스·보호자·목적지 관리, GPS 기반 경로 계산, action 서버 전송
+- 앱: 인증(JWT), 지팡이 BLE 연결, 보호자·목적지 관리, GPS 기반 경로 계산, action 서버 전송
 - 서버: action 중계 및 상태 저장
 - Orange Pi: 서버에서 action 조회 → 진동 피드백 실행
 
@@ -32,7 +32,7 @@ Android App → REST API Server ← Orange Pi 5 Plus
 ```
 앱 최초 실행
   └─ 회원가입 → 이메일 인증 → 로그인 (이메일 또는 구글)
-        └─ 디바이스 등록 (deviceId 입력)
+        └─ 지팡이 연결 (BLE 스캔 → 8자리 인증, 건너뛰기 가능)
               └─ 보호자 등록 (이름, 전화번호)
                     └─ 목적지 화면
                           ├─ 목적지 등록 (이름, OCR targetText, 좌표, 반경)
@@ -47,7 +47,7 @@ Android App → REST API Server ← Orange Pi 5 Plus
 
 ### APP-001 인증 및 초기 설정 (⭐⭐⭐ 필수)
 
-회원가입, 이메일 인증, 로그인, 디바이스 등록, 보호자 등록을 순서대로 진행한다.
+회원가입, 이메일 인증, 로그인, 지팡이 연결(BLE, 건너뛰기 가능), 보호자 등록을 순서대로 진행한다.
 
 #### 회원가입 / 이메일 인증 / 로그인
 
@@ -57,16 +57,15 @@ Android App → REST API Server ← Orange Pi 5 Plus
   - 이메일: signup → verify-email → login 순서 진행
   - 구글: Google Sign-In SDK로 idToken 수신 후 login/google 호출
   - JWT는 EncryptedSharedPreferences에 저장
-- 완료 기준: accessToken 저장 완료 후 디바이스 등록 화면으로 이동
+- 완료 기준: accessToken 저장 완료 후 첫 로그인이면 지팡이 연결(온보딩 1단계) 화면, 아니면 목적지 목록으로 이동
 - 의존: POST /api/v1/auth/signup, /verify-email, /login, /login/google
 
-#### 디바이스 등록
+#### 지팡이 연결 (2026-12-20 변경: 서버 기기 등록 제거)
 
-- 입력: deviceId (Orange Pi 식별자)
-- 출력: 등록된 Device
-- 구현 기준: POST /api/v1/devices 호출, 기등록 디바이스가 있으면 목록 조회 후 선택 가능
-- 완료 기준: deviceId가 서버에 저장되고 앱 내에 유지되어야 한다
-- 의존: POST /api/v1/devices, GET /api/v1/devices
+- 지팡이는 BLE로 휴대폰과만 통신한다. 서버에 기기를 등록하지 않는다.
+- 입력: BLE 스캔으로 찾은 지팡이 선택, 지팡이의 8자리 인증 코드
+- 완료 기준: BLE 인증이 끝나 길안내 명령·SOS 수신이 가능해야 한다. 온보딩에서는 건너뛸 수 있다
+- 의존: 없음 (서버 API 미사용). 상세: docs/2026.12.20_remove-server-device.md
 
 #### 보호자 등록
 
@@ -152,8 +151,6 @@ FusedLocationProviderClient로 수신한 현재 위치와 route step을 비교�
 | POST /api/v1/auth/login/google | 구글 로그인 | APP-001 |
 | POST /api/v1/auth/refresh | 토큰 갱신 | 자동 (401 수신 시) |
 | POST /api/v1/auth/logout | 로그아웃 | 사용자 요청 시 |
-| POST /api/v1/devices | 디바이스 등록 | APP-001 |
-| GET  /api/v1/devices | 디바이스 목록 | APP-001 |
 | POST /api/v1/guardians | 보호자 등록 | APP-001 |
 | GET  /api/v1/guardians | 보호자 목록 | APP-001 |
 | POST /api/v1/destinations | 목적지 등록 | APP-002 |

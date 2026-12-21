@@ -20,6 +20,11 @@ class TokenStorage @Inject constructor(@ApplicationContext context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
+    init {
+        // 서버 기기 등록을 없애면서(지팡이는 BLE 전용) 예전 버전이 저장한 기기 ID를 지운다.
+        if (prefs.contains(KEY_DEVICE_ID_LEGACY)) prefs.edit().remove(KEY_DEVICE_ID_LEGACY).apply()
+    }
+
     var accessToken: String?
         get() = prefs.getString(KEY_ACCESS_TOKEN, null)
         set(value) = prefs.edit().putString(KEY_ACCESS_TOKEN, value).apply()
@@ -31,10 +36,6 @@ class TokenStorage @Inject constructor(@ApplicationContext context: Context) {
     var userId: String?
         get() = prefs.getString(KEY_USER_ID, null)
         set(value) = prefs.edit().putString(KEY_USER_ID, value).apply()
-
-    var deviceId: String?
-        get() = prefs.getString(KEY_DEVICE_ID, null)
-        set(value) = prefs.edit().putString(KEY_DEVICE_ID, value).apply()
 
     var userName: String?
         get() = prefs.getString(KEY_USER_NAME, null)
@@ -50,8 +51,10 @@ class TokenStorage @Inject constructor(@ApplicationContext context: Context) {
         private const val KEY_ACCESS_TOKEN  = "access_token"
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_USER_ID       = "user_id"
-        private const val KEY_DEVICE_ID     = "device_id"
         private const val KEY_USER_NAME     = "user_name"
         private const val KEY_USER_EMAIL    = "user_email"
+
+        /** 서버 기기 등록 시절 저장하던 키. 남아 있으면 init에서 지운다. */
+        private const val KEY_DEVICE_ID_LEGACY = "device_id"
     }
 }

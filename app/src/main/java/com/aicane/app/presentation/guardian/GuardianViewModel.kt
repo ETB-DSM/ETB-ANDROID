@@ -2,6 +2,7 @@ package com.aicane.app.presentation.guardian
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aicane.app.domain.usecase.auth.CompleteOnboardingUseCase
 import com.aicane.app.domain.usecase.guardian.RegisterGuardianUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
@@ -21,6 +22,7 @@ sealed class GuardianEvent {
 @HiltViewModel
 class GuardianViewModel @Inject constructor(
     private val registerGuardianUseCase: RegisterGuardianUseCase,
+    private val completeOnboardingUseCase: CompleteOnboardingUseCase,
 ) : ViewModel() {
 
     data class UiState(
@@ -33,6 +35,9 @@ class GuardianViewModel @Inject constructor(
 
     private val _events = Channel<GuardianEvent>()
     val events: Flow<GuardianEvent> = _events.receiveAsFlow()
+
+    /** 온보딩 마지막 단계(등록 또는 건너뛰기)를 마치면 호출한다. */
+    fun completeOnboarding() = completeOnboardingUseCase()
 
     /** email은 선택. 형식 검사는 화면에서 끝낸 뒤 호출한다. 빈 값은 null로 보낸다. */
     fun register(name: String, phone: String, email: String) {

@@ -159,6 +159,8 @@ Access Token + Refresh Token 재발급 (token rotation).
 
 ### 디바이스 (Device) 🔒
 
+> **앱 미사용 (2026-12-20):** 지팡이는 BLE로만 연결하며 서버에 기기를 등록하지 않는다. 아래 기기 API는 서버에 남아 있지만 앱은 호출하지 않는다.
+
 #### `POST /api/v1/devices`
 
 디바이스 등록 (최대 5개).
@@ -314,7 +316,7 @@ SOS 요청 (앱 → 서버).
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
-| deviceId | string | ✓ | 디바이스 ID |
+| deviceId | string | | 선택. **앱은 보내지 않는다**(지팡이는 BLE 전용, 서버 기기 미사용). 보내면 서버가 본인 기기인지 검증 |
 | eventType | string | ✓ | `fall` \| `manual_sos` \| `fall_detected` \| `emergency_button` |
 | latitude | float64 | ✓ | 위도 |
 | longitude | float64 | ✓ | 경도 |
