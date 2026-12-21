@@ -1,6 +1,5 @@
 package com.aicane.app.ui.theme
 
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
@@ -10,5 +9,5 @@ val AiCaneShapes = Shapes(
     small      = RoundedCornerShape(12.dp),
     medium     = RoundedCornerShape(16.dp),  // cards
     large      = RoundedCornerShape(999.dp), // pill buttons
-    extraLarge = CircleShape,                // circular icon buttons
+    extraLarge = RoundedCornerShape(28.dp),  // dialogs (Material3 AlertDialog default)
 )
