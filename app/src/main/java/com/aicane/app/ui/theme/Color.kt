@@ -17,4 +17,5 @@ val TextMute      = Color(0xFFAFAFAF)
 val HairlineMid   = Color(0xFF4B4B4B)
 
 val Error         = Color(0xFFE53E3E)
+val Success       = Color(0xFF0E7A3E)
 val LinkBlue      = Color(0xFF0000EE)

@@ -69,11 +69,12 @@ Android App → REST API Server ← Orange Pi 5 Plus
 
 #### 보호자 등록
 
-- 입력: 보호자 이름, 이메일(필수 — SOS 알림 메일 수신 주소. 2026-12-21 전화번호·문자 기능 제거)
-- 출력: 등록된 Guardian
-- 구현 기준: POST /api/v1/guardians 호출
+- 입력: 보호자 이름, 이메일(필수 — SOS 알림 메일 수신 주소. 2026-12-21 전화번호·문자 기능 제거), 보호자 메일로 받은 6자리 인증 코드
+- 출력: 등록된 Guardian (`emailVerified = true`)
+- 구현 기준: POST /api/v1/guardians/email-code로 코드 발송 → 코드 입력 → POST /api/v1/guardians
+- 규칙: 로그인한 계정 본인의 이메일은 등록할 수 없다. SOS 메일은 인증된 보호자에게만 간다. 마이페이지에서 이메일을 바꾸거나 기존 미인증 보호자를 인증할 때도 코드가 필요하다
 - 완료 기준: 보호자 정보가 서버에 저장된 후 목적지 화면으로 이동
-- 의존: POST /api/v1/guardians
+- 의존: POST /api/v1/guardians/email-code, POST /api/v1/guardians, PATCH /api/v1/guardians/:id. 상세: docs/2026.12.21_guardian-email-verification.md
 
 ### APP-002 목적지 등록 및 선택 (⭐⭐⭐ 필수)
 
@@ -151,6 +152,7 @@ FusedLocationProviderClient로 수신한 현재 위치와 route step을 비교�
 | POST /api/v1/auth/login/google | 구글 로그인 | APP-001 |
 | POST /api/v1/auth/refresh | 토큰 갱신 | 자동 (401 수신 시) |
 | POST /api/v1/auth/logout | 로그아웃 | 사용자 요청 시 |
+| POST /api/v1/guardians/email-code | 보호자 이메일 인증 코드 발송 | APP-001 |
 | POST /api/v1/guardians | 보호자 등록 | APP-001 |
 | GET  /api/v1/guardians | 보호자 목록 | APP-001 |
 | POST /api/v1/destinations | 목적지 등록 | APP-002 |
