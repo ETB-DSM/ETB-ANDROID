@@ -54,7 +54,7 @@ class NavigationRepositoryImpl @Inject constructor(
                     }
                     Log.d(
                         "NavRoute",
-                        "Point rawTurnType=${feature.properties.turnType} -> $turnType, desc=\"${feature.properties.description}\"",
+                        "Point rawTurnType=${feature.properties.turnType} -> $turnType",
                     )
                     listOf(
                         RouteStep(

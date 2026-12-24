@@ -131,6 +131,11 @@ class NavigationService : Service() {
             }
         }
         scope.launch {
+            caneCommandDispatcher.failedControls.collect { command ->
+                signCheck?.let { apply(it.onWriteFailed(command)) }
+            }
+        }
+        scope.launch {
             while (true) {
                 delay(1_000L)
                 val check = signCheck ?: continue

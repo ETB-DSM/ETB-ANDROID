@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
     /** foreground service는 앱이 화면에 있을 때 시작해야 위치 타입을 쓸 수 있다. */
     private fun startCaneServiceWhenReady() {
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 ble.state.collect { state ->
                     if (state is CaneConnectionState.Ready) CaneService.start(this@MainActivity)
                 }

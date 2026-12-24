@@ -161,4 +161,27 @@ class SignCheckTest {
     fun `스캔 중이 아닐 때의 중단은 아무것도 하지 않는다`() {
         assertTrue(check().interrupt("x", true).isEmpty())
     }
+
+    @Test
+    fun `OCR 요청 쓰기에 실패하면 중단하고 다시 시도할 수 있게 한다`() {
+        val check = started()
+        assertEquals(listOf("지팡이에 간판 확인 요청을 보내지 못했습니다."), check.onWriteFailed("OCR:00000001").says())
+        assertEquals(SignState.Interrupted, check.state)
+    }
+
+    @Test
+    fun `HIT 쓰기에 실패하면 진동이 안 될 수 있음을 알린다`() {
+        val check = started()
+        check.onResult(result(1), 4_000)
+        check.onResult(result(2), 8_000)
+        assertEquals(listOf("지팡이에 진동 요청을 보내지 못했습니다."), check.onWriteFailed("HIT:00000001").says())
+        assertEquals(SignState.Matched, check.state)
+    }
+
+    @Test
+    fun `지난 요청의 쓰기 실패는 무시한다`() {
+        val check = started()
+        assertTrue(check.onWriteFailed("OCR:ffffffff").isEmpty())
+        assertEquals(SignState.Scanning, check.state)
+    }
 }

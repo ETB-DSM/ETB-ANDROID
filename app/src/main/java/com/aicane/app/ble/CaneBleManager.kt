@@ -350,18 +350,20 @@ class CaneBleManager @Inject constructor(
         val device = currentDevice ?: return
         val service = if (status == BluetoothGatt.GATT_SUCCESS) g.getService(CaneBleSpec.SERVICE_UUID) else null
         val ch = service?.getCharacteristic(CaneBleSpec.CHARACTERISTIC_UUID)
-        if (ch != null && service.getCharacteristic(CaneBleSpec.IMPACT_CHARACTERISTIC_UUID) == null) {
-            // 안드로이드는 이전에 연결한 기기의 GATT 목록을 캐시한다. 임베디드에 나중에 추가된 충격 Characteristic이
+        val missingImpact = service?.getCharacteristic(CaneBleSpec.IMPACT_CHARACTERISTIC_UUID) == null
+        val missingOcr = service?.getCharacteristic(CaneBleSpec.OCR_CHARACTERISTIC_UUID) == null
+        if (ch != null && (missingImpact || missingOcr)) {
+            // 안드로이드는 이전에 연결한 기기의 GATT 목록을 캐시한다. 임베디드에 나중에 추가된 충격 · OCR Characteristic이
             // 캐시 때문에 보이지 않으면 Notify 구독도 Read 폴링도 시작되지 않는다 → 연결당 한 번 캐시를 비우고 다시 탐색한다.
             // 연결 시간 제한(connectTimeoutJob)은 재탐색이 끝날 때까지 유지한다.
             if (!gattCacheRefreshed) {
                 gattCacheRefreshed = true
                 if (refreshGattCache(g) && runCatching { g.discoverServices() }.getOrDefault(false)) {
-                    Log.i(TAG, "충격 Characteristic 없음 → GATT 캐시 갱신 후 재탐색")
+                    Log.i(TAG, "충격 · OCR Characteristic 없음 → GATT 캐시 갱신 후 재탐색")
                     return
                 }
             }
-            Log.w(TAG, "충격 Characteristic 없음 (캐시 갱신 후에도) → SOS 수신 불가")
+            if (missingImpact) Log.w(TAG, "충격 Characteristic 없음 (캐시 갱신 후에도) → SOS 수신 불가")
         }
         connectTimeoutJob?.cancel()
         connectTimeoutJob = null

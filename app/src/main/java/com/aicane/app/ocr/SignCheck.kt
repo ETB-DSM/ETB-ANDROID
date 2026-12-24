@@ -107,6 +107,15 @@ class SignCheck(target: String, private val newId: () -> String) {
         }
     }
 
+    /** 지팡이에 [command]를 쓰지 못했다. 지금 요청의 것만 처리한다. */
+    fun onWriteFailed(command: String): List<SignEffect> = when {
+        isScanning && command == "OCR:$id" ->
+            interrupt("지팡이에 간판 확인 요청을 보내지 못했습니다.", canWrite = false)
+        state == SignState.Matched && command == "HIT:$id" ->
+            listOf(SignEffect.Say("지팡이에 진동 요청을 보내지 못했습니다."))
+        else -> emptyList()
+    }
+
     /** 지팡이에 OCR 결과 Characteristic이 없다. 길안내는 계속한다. */
     fun markUnsupported(): List<SignEffect> {
         if (state == SignState.Unavailable || state == SignState.Unsupported) return emptyList()

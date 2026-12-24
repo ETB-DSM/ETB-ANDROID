@@ -70,6 +70,8 @@ class NavigationViewModel @Inject constructor(
     // 경로 조회가 실패하면 false로 되돌려 재진입 시 다시 시도할 수 있게 한다.
     private var navigationStarted = false
     private var startJob: Job? = null
+    /** 이 화면이 시작한 세션. 서비스에 남아 있는 이전 세션의 안내(도착)는 무시한다. */
+    private var activeSessionId: String? = null
 
     init {
         viewModelScope.launch {
@@ -89,6 +91,7 @@ class NavigationViewModel @Inject constructor(
         }
         viewModelScope.launch {
             stateHolder.currentInstruction.collect { instruction ->
+                if (instruction != null && instruction.sessionId != activeSessionId) return@collect
                 _uiState.update { it.copy(instruction = instruction, isLoading = false) }
                 if (instruction?.action == NavigationAction.ARRIVED) {
                     _events.send(NavigationEvent.NavigateToEnd(NavigationEndOutcome.ARRIVED))
@@ -103,6 +106,7 @@ class NavigationViewModel @Inject constructor(
     fun startNavigation(sessionId: String, destLat: Double, destLng: Double, destRadius: Double, targetText: String) {
         if (navigationStarted) return
         navigationStarted = true
+        activeSessionId = sessionId
         startJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = "") }
 

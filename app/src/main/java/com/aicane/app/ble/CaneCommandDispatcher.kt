@@ -8,7 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -41,6 +44,10 @@ class CaneCommandDispatcher @Inject constructor(
     private val stopChannel = Channel<Unit>(Channel.CONFLATED)
     /** OCR · HIT 문자열. 방향 명령 · STOP보다 뒤에 보낸다. */
     private val controlChannel = Channel<String>(Channel.UNLIMITED)
+
+    private val _failedControls = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** 쓰지 못한 제어 문자열 */
+    val failedControls: SharedFlow<String> = _failedControls.asSharedFlow()
 
     private val _lastResult = MutableStateFlow<CommandResult?>(null)
     val lastResult: StateFlow<CommandResult?> = _lastResult.asStateFlow()
@@ -136,7 +143,9 @@ class CaneCommandDispatcher @Inject constructor(
             }
 
             if (next is String) {
-                if (bleManager.isReady) bleManager.writeControl(next)
+                if (bleManager.isReady && bleManager.writeControl(next) !is WriteResult.Success) {
+                    _failedControls.tryEmit(next)
+                }
                 continue
             }
             var direction = next as Direction
