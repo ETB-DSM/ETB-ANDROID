@@ -74,8 +74,8 @@ class CaneService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat()
         when (intent?.action) {
-            ACTION_DISMISS -> sos.dismiss()
-            ACTION_CONFIRM -> sos.confirm()
+            ACTION_DISMISS -> sos.dismiss(intent.getStringExtra(EXTRA_EVENT).orEmpty())
+            ACTION_CONFIRM -> if (intent.getStringExtra(EXTRA_EVENT) == sos.alert) sos.confirm()
         }
         return START_NOT_STICKY
     }
@@ -109,14 +109,21 @@ class CaneService : Service() {
 
     /** 충격 알림을 잠금 화면에도 띄우고, 거기서 취소 · 전송할 수 있게 한다. */
     private suspend fun watchAlert() {
+        var shown = ""
         var announced = ""
         snapshotFlow { listOf(sos.alert, sos.seconds, sos.busy, sos.result) }
             .distinctUntilChanged()
             .collect {
                 if (sos.alert.isEmpty()) {
                     notifications.cancel(ID_ALERT)
-                    announced = ""
+                    shown = ""
                     return@collect
+                }
+                if (sos.alert != shown) {
+                    // 새 충격이면 이전 알림을 지워 소리 · 진동이 다시 울리게 한다 (setOnlyAlertOnce).
+                    notifications.cancel(ID_ALERT)
+                    shown = sos.alert
+                    announced = ""
                 }
                 val test = sos.alert.startsWith("TEST:")
                 val text = when {
@@ -129,10 +136,10 @@ class CaneService : Service() {
                     .setOngoing(true)
                 when {
                     sos.busy -> Unit
-                    sos.result.isNotEmpty() -> builder.addAction(0, "닫기", action(ACTION_DISMISS))
+                    sos.result.isNotEmpty() -> builder.addAction(0, "닫기", action(ACTION_DISMISS, sos.alert))
                     else -> builder
-                        .addAction(0, "괜찮아요", action(ACTION_DISMISS))
-                        .addAction(0, if (test) "테스트 확인" else "SOS 보내기", action(ACTION_CONFIRM))
+                        .addAction(0, "괜찮아요", action(ACTION_DISMISS, sos.alert))
+                        .addAction(0, if (test) "테스트 확인" else "SOS 보내기", action(ACTION_CONFIRM, sos.alert))
                 }
                 notifications.notify(ID_ALERT, builder.build())
                 if (sos.result.isNotEmpty() && sos.result != announced) {
@@ -151,8 +158,10 @@ class CaneService : Service() {
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setOnlyAlertOnce(true)
 
-    private fun action(name: String): PendingIntent = PendingIntent.getService(
-        this, name.hashCode(), Intent(this, CaneService::class.java).setAction(name),
+    /** 요청 코드에 이벤트를 넣어, 이전 알림의 버튼이 새 이벤트 값으로 바뀌지 않게 한다. */
+    private fun action(name: String, event: String): PendingIntent = PendingIntent.getService(
+        this, (name + event).hashCode(),
+        Intent(this, CaneService::class.java).setAction(name).putExtra(EXTRA_EVENT, event),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -182,6 +191,7 @@ class CaneService : Service() {
         private const val ID_ALERT = 2002
         private const val ID_LINK = 2003
         private const val ACTION_DISMISS = "com.aicane.app.SOS_DISMISS"
+        private const val EXTRA_EVENT = "event"
         private const val ACTION_CONFIRM = "com.aicane.app.SOS_CONFIRM"
 
         fun start(context: Context) {

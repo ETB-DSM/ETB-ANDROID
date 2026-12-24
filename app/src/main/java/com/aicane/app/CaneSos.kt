@@ -161,7 +161,8 @@ class CaneSos @Inject constructor(
         // Notify · Read 결과 모두 ble.impact로 들어온다.
         // available과 묶어, 구독 직후 available이 true가 되기 전에 도착한 이벤트도 놓치지 않는다.
         launch {
-            combine(ble.impact, snapshotFlow { available to dismissCount }) { impact, (ok, _) -> impact to ok }
+            // 전송 중에 온 충격은 결과가 나온 뒤(busy · result 변경) 다시 평가한다.
+            combine(ble.impact, snapshotFlow { listOf(available, dismissCount, busy, result) }) { impact, _ -> impact to available }
                 .collect { (impact, ok) -> if (impact != null) handle(impact, ok) }
         }
         // 카운트다운 · 자동 기록
@@ -206,8 +207,9 @@ class CaneSos @Inject constructor(
         }
     }
 
-    fun dismiss() {
-        if (busy) return
+    /** [event]는 사용자가 보고 누른 알림. 그 사이 새 충격으로 바뀌었으면 무시한다. */
+    fun dismiss(event: String) {
+        if (busy || event != alert) return
         seconds = 0
         alert = ""
         dismissCount++
@@ -305,7 +307,7 @@ fun SosDialog(sos: CaneSos) {
             }
         },
         dismissButton = {
-            if (!sos.busy) TextButton(onClick = sos::dismiss) {
+            if (!sos.busy) TextButton(onClick = { sos.dismiss(event) }) {
                 Text(if (sos.result.isEmpty()) "괜찮아요" else "닫기")
             }
         }
