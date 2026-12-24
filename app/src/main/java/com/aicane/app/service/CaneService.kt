@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.aicane.app.CaneSos
 import com.aicane.app.ble.CaneBleManager
 import com.aicane.app.ble.CaneConnectionState
+import com.aicane.app.sosPromptText
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -117,13 +118,13 @@ class CaneService : Service() {
                     announced = ""
                     return@collect
                 }
+                val test = sos.alert.startsWith("TEST:")
                 val text = when {
                     sos.busy -> "위치를 확인하고 서버에 기록하는 중입니다."
                     sos.result.isNotEmpty() -> sos.result
-                    sos.seconds > 0 -> "도움이 필요하신가요? ${sos.seconds}초 뒤 자동으로 기록합니다."
-                    else -> "도움이 필요하신가요?"
+                    else -> sosPromptText(test, sos.seconds)
                 }
-                val builder = alertBuilder("지팡이 충격 감지", text)
+                val builder = alertBuilder(if (test) "SOS 수신 테스트" else "지팡이 충격 감지", text)
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
                     .setOngoing(true)
                 when {
@@ -131,7 +132,7 @@ class CaneService : Service() {
                     sos.result.isNotEmpty() -> builder.addAction(0, "닫기", action(ACTION_DISMISS))
                     else -> builder
                         .addAction(0, "괜찮아요", action(ACTION_DISMISS))
-                        .addAction(0, "SOS 보내기", action(ACTION_CONFIRM))
+                        .addAction(0, if (test) "테스트 확인" else "SOS 보내기", action(ACTION_CONFIRM))
                 }
                 notifications.notify(ID_ALERT, builder.build())
                 if (sos.result.isNotEmpty() && sos.result != announced) {

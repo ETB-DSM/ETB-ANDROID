@@ -25,6 +25,10 @@ object CaneBleSpec {
     const val AUTH_READ_DELAY_MS = 300L
     const val COMMAND_READ_DELAY_MS = 300L
 
+    /** 저장한 PIN으로 자동 인증할 때 전송 오류 재시도. */
+    const val AUTO_AUTH_ATTEMPTS = 3
+    const val AUTO_AUTH_RETRY_MS = 1_000L
+
     /** 방향 명령 최소 전송 간격. */
     const val MIN_COMMAND_INTERVAL_MS = 450L
 

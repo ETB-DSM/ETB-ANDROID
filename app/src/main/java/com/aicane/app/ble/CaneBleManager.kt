@@ -387,7 +387,13 @@ class CaneBleManager @Inject constructor(
     /** 저장한 PIN이 있으면 사용자 입력 없이 인증한다. 화면이 잠긴 채 재연결돼도 SOS를 다시 받기 위함. */
     private fun authenticateWithStoredPin(device: ScannedCane) {
         val pin = pinStore.loadCanePin(device.address) ?: return
-        scope.launch { authenticate(pin) }
+        scope.launch {
+            // 일시적인 전송 오류만 다시 시도한다. 틀린 번호 · 연결 끊김이면 멈춘다.
+            repeat(CaneBleSpec.AUTO_AUTH_ATTEMPTS) {
+                if (authenticate(pin) != AuthResult.ERROR) return@launch
+                delay(CaneBleSpec.AUTO_AUTH_RETRY_MS)
+            }
+        }
     }
 
     /**

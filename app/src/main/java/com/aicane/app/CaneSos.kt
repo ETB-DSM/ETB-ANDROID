@@ -59,6 +59,17 @@ internal fun sosFailureMessage(error: Throwable): String =
     if (error is IOException) "네트워크 오류로 SOS 기록 여부를 확인할 수 없습니다."
     else "서버 기록 여부를 확인할 수 없습니다."
 
+/** 새 충격이 지금 알림을 대신할 수 있는지. 확인 · 전송 중인 충격은 유지하고, 결과까지 나온 알림은 바꾼다. */
+internal fun canReplaceAlert(alert: String, result: String, busy: Boolean): Boolean =
+    !busy && (alert.isEmpty() || alert.startsWith("TEST:") || result.isNotEmpty())
+
+/** 응답을 기다리는 동안의 알림 문구. */
+internal fun sosPromptText(test: Boolean, seconds: Int): String = when {
+    test -> "연습 신호입니다. 위치 조회나 외부 전송은 없습니다."
+    seconds > 0 -> "도움이 필요하신가요? ${seconds}초 뒤 자동으로 기록합니다."
+    else -> "도움이 필요하신가요?"
+}
+
 interface SosApi {
     @POST("api/v1/sos")
     suspend fun record(@Body body: SosBody): retrofit2.Response<okhttp3.ResponseBody>
@@ -175,7 +186,7 @@ class CaneSos @Inject constructor(
             return
         }
         val key = impact.eventKey ?: return
-        if (!available || key == last || !(alert.isEmpty() || alert.startsWith("TEST:"))) return
+        if (!available || key == last || !canReplaceAlert(alert, result, busy)) return
         last = key
         result = ""
         alertAccount = currentUserId()
