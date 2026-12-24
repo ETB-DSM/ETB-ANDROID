@@ -1,6 +1,9 @@
 package com.aicane.app.nav
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -10,7 +13,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.aicane.app.ble.CaneConnectionState
 import com.aicane.app.domain.model.NavigationEndOutcome
+import com.aicane.app.presentation.navigation.NavigationEndViewModel
 import com.aicane.app.presentation.app.AppViewModel
 import com.aicane.app.presentation.auth.LoginEvent
 import com.aicane.app.presentation.auth.LoginViewModel
@@ -175,6 +180,7 @@ fun NavGraph(
                                     destLng    = event.destination.longitude,
                                     destRadius = event.destination.radius,
                                     destName   = event.destination.name,
+                                    targetText = event.destination.targetText,
                                 )
                             )
                     }
@@ -239,6 +245,7 @@ fun NavGraph(
                 navArgument("destLng")    { type = NavType.FloatType;  defaultValue = 0f },
                 navArgument("destRadius") { type = NavType.FloatType;  defaultValue = 30f },
                 navArgument("destName")   { type = NavType.StringType; defaultValue = "목적지" },
+                navArgument("targetText") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { backStackEntry ->
             val viewModel: NavigationViewModel = hiltViewModel()
@@ -261,6 +268,7 @@ fun NavGraph(
                 destLng    = backStackEntry.arguments?.getFloat("destLng")?.toDouble() ?: 0.0,
                 destRadius = backStackEntry.arguments?.getFloat("destRadius")?.toDouble() ?: 30.0,
                 destName   = destName,
+                targetText = backStackEntry.arguments?.getString("targetText").orEmpty(),
                 onNavigateToCaneConnect = { navController.navigate(Screen.CaneConnect.route) },
                 viewModel  = viewModel,
             )
@@ -275,8 +283,20 @@ fun NavGraph(
             val outcome = runCatching {
                 NavigationEndOutcome.valueOf(backStackEntry.arguments?.getString("outcome").orEmpty())
             }.getOrDefault(NavigationEndOutcome.ARRIVED)
+            val viewModel: NavigationEndViewModel = hiltViewModel()
+            val signState by viewModel.signState.collectAsState()
+            val caneState by viewModel.caneState.collectAsState()
+            val goHome = {
+                viewModel.finish()
+                navController.navigate(Screen.DestinationList.route) { popUpTo(Screen.NavigationEnd.route) { inclusive = true } }
+            }
+            BackHandler(onBack = goHome)
             NavigationEndScreen(
-                onHome = { navController.navigate(Screen.DestinationList.route) { popUpTo(Screen.NavigationEnd.route) { inclusive = true } } },
+                onHome = goHome,
+                signState = signState,
+                onRetrySignCheck = viewModel::retrySignCheck,
+                caneReady = caneState is CaneConnectionState.Ready,
+                onNavigateToCaneConnect = { navController.navigate(Screen.CaneConnect.route) },
                 outcome = outcome,
                 destination = backStackEntry.arguments?.getString("destName") ?: "목적지",
             )

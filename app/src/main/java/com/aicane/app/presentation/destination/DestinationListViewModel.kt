@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aicane.app.ble.CaneBleManager
 import com.aicane.app.ble.CaneConnectionState
+import com.aicane.app.data.local.TargetTextStore
 import com.aicane.app.domain.model.Destination
 import com.aicane.app.domain.usecase.auth.GetUserInfoUseCase
 import com.aicane.app.domain.usecase.destination.DeleteDestinationUseCase
 import com.aicane.app.domain.usecase.destination.GetDestinationsUseCase
 import com.aicane.app.domain.usecase.navigation.CreateSessionUseCase
+import com.aicane.app.ocr.SignText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +32,7 @@ class DestinationListViewModel @Inject constructor(
     private val deleteDestinationUseCase: DeleteDestinationUseCase,
     private val createSessionUseCase: CreateSessionUseCase,
     private val getUserInfoUseCase: GetUserInfoUseCase,
+    private val targetTextStore: TargetTextStore,
     caneBleManager: CaneBleManager,
 ) : ViewModel() {
 
@@ -40,6 +43,8 @@ class DestinationListViewModel @Inject constructor(
         val destinationToDelete: Destination? = null,
         val userInitial: String = "?",
         val caneState: CaneConnectionState = CaneConnectionState.Idle,
+        /** 간판 문구를 쓸 수 없어 입력할지 물어보는 목적지 */
+        val textPromptFor: Destination? = null,
     )
 
     private val _uiState = MutableStateFlow(UiState())
@@ -96,8 +101,34 @@ class DestinationListViewModel @Inject constructor(
 
     fun startNavigation(destinationId: String) {
         val destination = _uiState.value.destinations.find { it.destinationId == destinationId } ?: return
+        val text = targetTextStore.get(destinationId) ?: destination.targetText
+        if (SignText.isUsable(text)) {
+            start(destination.copy(targetText = text))
+        } else {
+            _uiState.update { it.copy(textPromptFor = destination) }
+        }
+    }
+
+    /** 문구를 입력하고 시작. 두 글자 미만이면 창을 그대로 둔다. */
+    fun startWithText(text: String) {
+        val destination = _uiState.value.textPromptFor ?: return
+        if (!SignText.isUsable(text)) return
+        targetTextStore.save(destination.destinationId, text)
+        _uiState.update { it.copy(textPromptFor = null) }
+        start(destination.copy(targetText = text))
+    }
+
+    fun startWithoutText() {
+        val destination = _uiState.value.textPromptFor ?: return
+        _uiState.update { it.copy(textPromptFor = null) }
+        start(destination.copy(targetText = ""))
+    }
+
+    fun dismissTextPrompt() = _uiState.update { it.copy(textPromptFor = null) }
+
+    private fun start(destination: Destination) {
         viewModelScope.launch {
-            createSessionUseCase(destinationId)
+            createSessionUseCase(destination.destinationId)
                 .onSuccess { session ->
                     _events.send(DestinationListEvent.NavigateToNavigation(session.sessionId, destination))
                 }

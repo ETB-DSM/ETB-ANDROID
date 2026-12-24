@@ -1,10 +1,12 @@
 package com.aicane.app
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.os.SystemClock
 import android.util.Log
-import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.Column
@@ -13,20 +15,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.aicane.app.ble.CaneBleManager
 import com.aicane.app.ble.CaneBleSpec
 import com.aicane.app.ble.CaneConnectionState
 import com.aicane.app.ble.CaneImpact
 import com.aicane.app.data.remote.interceptor.RetryInterceptor
 import com.aicane.app.di.qualifier.AppClient
+import com.aicane.app.domain.model.Guardian
 import com.aicane.app.domain.usecase.auth.GetCurrentUserIdUseCase
+import com.aicane.app.domain.usecase.guardian.GetGuardiansUseCase
+import com.aicane.app.service.Announcer
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -44,6 +47,18 @@ data class SosBody(val eventType: String, val latitude: Double, val longitude: D
 /** 팝업이 뜬 시점의 계정과 지금 계정이 같은지. 로그아웃 상태(null)는 같지 않은 것으로 본다. */
 internal fun sameAccount(atAlert: String?, now: String?): Boolean = atAlert != null && atAlert == now
 
+/** 서버가 기록을 받은 뒤의 안내. 메일은 서버가 비동기로 보내므로 '발송 요청'까지만 말한다. */
+internal fun sosRecordedMessage(guardians: Result<List<Guardian>>): String = when {
+    guardians.isFailure -> "SOS를 기록했습니다. 보호자 등록 여부는 확인하지 못했습니다."
+    guardians.getOrThrow().any { it.emailVerified && !it.email.isNullOrBlank() } ->
+        "SOS를 기록했고 보호자 알림 메일 발송을 요청했습니다."
+    else -> "SOS를 기록했지만 이메일이 인증된 보호자가 없어 메일은 발송되지 않습니다."
+}
+
+internal fun sosFailureMessage(error: Throwable): String =
+    if (error is IOException) "네트워크 오류로 SOS 기록 여부를 확인할 수 없습니다."
+    else "서버 기록 여부를 확인할 수 없습니다."
+
 interface SosApi {
     @POST("api/v1/sos")
     suspend fun record(@Body body: SosBody): retrofit2.Response<okhttp3.ResponseBody>
@@ -54,7 +69,7 @@ val LocalCaneSos = staticCompositionLocalOf<CaneSos> { error("Missing SOS contro
 @Composable
 fun SosOptions() {
     val sos = LocalCaneSos.current
-    Text(if (sos.available) "충격 알림 연결됨 · 앱 화면이 열려 있을 때만 감지" else "충격 알림 연결 확인 필요")
+    Text(if (sos.available) "충격 알림 연결됨 · 화면을 꺼도 알려 드립니다" else "충격 알림 연결 확인 필요")
     Row {
         Switch(checked = sos.armed, enabled = sos.available,
             onCheckedChange = { sos.updateArmed(it) },
@@ -68,6 +83,8 @@ class CaneSos @Inject constructor(
     @ApplicationContext private val context: Context,
     private val ble: CaneBleManager,
     private val currentUserId: GetCurrentUserIdUseCase,
+    private val getGuardians: GetGuardiansUseCase,
+    private val announcer: Announcer,
     @AppClient retrofit: Retrofit,
     @AppClient client: OkHttpClient,
 ) {
@@ -110,44 +127,41 @@ class CaneSos @Inject constructor(
         prefs.edit().putBoolean(KEY_AUTO_RECORD, value).apply()
     }
 
-    fun watch(activity: ComponentActivity) {
-        activity.lifecycleScope.launch {
-            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                // 연결이 Ready가 될 때마다 Notify를 구독하고, 미지원이면 Read 폴링으로 대체한다.
-                launch {
-                    ble.state.collectLatest { state ->
-                        notifying = false
-                        lastReadValid = false
-                        refreshAvailable()
-                        if (state !is CaneConnectionState.Ready) return@collectLatest
-                        notifying = try { ble.enableImpactNotify() } catch (_: SecurityException) { false }
-                        Log.i(TAG, if (notifying) "충격 수신: Notify" else "충격 수신: Read 폴링")
-                        do {
-                            val read = try { ble.readImpact() } catch (_: SecurityException) { null }
-                            lastReadValid = read is CaneImpact.Idle || read is CaneImpact.Test || read is CaneImpact.Fall
-                            refreshAvailable()
-                            if (notifying) break
-                            delay(CaneBleSpec.IMPACT_POLL_INTERVAL_MS)
-                        } while (isActive)
-                    }
-                }
-                // Notify · Read 결과 모두 ble.impact로 들어온다.
-                // available과 묶어, 구독 직후 available이 true가 되기 전에 도착한 이벤트도 놓치지 않는다.
-                launch {
-                    combine(ble.impact, snapshotFlow { available to dismissCount }) { impact, (ok, _) -> impact to ok }
-                        .collect { (impact, ok) -> if (impact != null) handle(impact, ok, activity) }
-                }
-                // 카운트다운 · 자동 기록
-                try {
-                    while (isActive) {
-                        tick()
-                        delay(1000)
-                    }
-                } finally {
-                    available = false
-                    seconds = 0
-                }
+    /** 지팡이 서비스가 살아 있는 동안 충격을 받는다. 화면 상태와 무관하다. */
+    suspend fun monitor(): Unit = coroutineScope {
+        // 연결이 Ready가 될 때마다 Notify를 구독하고, 미지원이면 Read 폴링으로 대체한다.
+        launch {
+            ble.state.collectLatest { state ->
+                notifying = false
+                lastReadValid = false
+                refreshAvailable()
+                if (state !is CaneConnectionState.Ready) return@collectLatest
+                notifying = try { ble.enableImpactNotify() } catch (_: SecurityException) { false }
+                Log.i(TAG, if (notifying) "충격 수신: Notify" else "충격 수신: Read 폴링")
+                do {
+                    val read = try { ble.readImpact() } catch (_: SecurityException) { null }
+                    lastReadValid = read is CaneImpact.Idle || read is CaneImpact.Test || read is CaneImpact.Fall
+                    refreshAvailable()
+                    if (notifying) break
+                    delay(CaneBleSpec.IMPACT_POLL_INTERVAL_MS)
+                } while (isActive)
             }
+        }
+        // Notify · Read 결과 모두 ble.impact로 들어온다.
+        // available과 묶어, 구독 직후 available이 true가 되기 전에 도착한 이벤트도 놓치지 않는다.
+        launch {
+            combine(ble.impact, snapshotFlow { available to dismissCount }) { impact, (ok, _) -> impact to ok }
+                .collect { (impact, ok) -> if (impact != null) handle(impact, ok) }
+        }
+        // 카운트다운 · 자동 기록
+        try {
+            while (isActive) {
+                tick()
+                delay(1000)
+            }
+        } finally {
+            available = false
+            seconds = 0
         }
     }
 
@@ -155,7 +169,7 @@ class CaneSos @Inject constructor(
         available = ble.isReady && (notifying || lastReadValid)
     }
 
-    private fun handle(impact: CaneImpact, available: Boolean, activity: ComponentActivity) {
+    private fun handle(impact: CaneImpact, available: Boolean) {
         if (impact is CaneImpact.Locked) {
             if (ble.isReady) ble.onAuthExpired()
             return
@@ -168,8 +182,7 @@ class CaneSos @Inject constructor(
         alert = key
         deadline = SystemClock.elapsedRealtime() + AUTO_RECORD_DELAY_MS
         seconds = if (armed || impact is CaneImpact.Test) (AUTO_RECORD_DELAY_MS / 1000).toInt() else 0
-        @Suppress("DEPRECATION")
-        activity.window.decorView.announceForAccessibility(
+        announcer.speak(
             if (impact is CaneImpact.Test) "SOS 테스트입니다. 전송하지 않습니다."
             else "지팡이에 충격이 감지됐습니다. 도움이 필요하신가요?"
         )
@@ -218,6 +231,7 @@ class CaneSos @Inject constructor(
                 result = when {
                     account == null -> "로그인 상태가 아니어서 기록하지 못했습니다."
                     !sameAccount(account, currentUserId()) -> "계정이 바뀌어 기록하지 않았습니다."
+                    !hasLocationPermission() -> "위치 권한이 없어 기록하지 못했습니다. 설정에서 위치 권한을 허용해 주세요."
                     loc == null -> "현재 위치를 얻지 못해 기록하지 못했습니다."
                     else -> {
                         val response = withTimeout(12000L) {
@@ -225,17 +239,23 @@ class CaneSos @Inject constructor(
                         }
                         response.body()?.close()
                         response.errorBody()?.close()
-                        if (response.code() == 201) "SOS를 기록했습니다. 이메일이 등록된 보호자에게 위치가 담긴 알림 메일이 발송됩니다."
+                        if (response.code() == 201) sosRecordedMessage(
+                            withTimeoutOrNull(5000L) { getGuardians() } ?: Result.failure(IOException())
+                        )
                         else "서버 기록 미확인 (HTTP " + response.code() + ")."
                     }
                 }
-            } catch (_: Exception) {
-                result = "서버 기록 여부를 확인할 수 없습니다."
+            } catch (e: Exception) {
+                result = sosFailureMessage(e)
             } finally {
                 busy = false
             }
         }
     }
+
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
 
     private companion object {
         const val TAG = "CaneSos"

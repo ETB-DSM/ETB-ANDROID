@@ -35,8 +35,12 @@ class CaneCommandDispatcher @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val policy = CaneCommandPolicy()
 
-    private val directionChannel = Channel<CaneCommand>(Channel.CONFLATED)
+    private class Direction(val command: CaneCommand, val turnKey: String?)
+
+    private val directionChannel = Channel<Direction>(Channel.CONFLATED)
     private val stopChannel = Channel<Unit>(Channel.CONFLATED)
+    /** OCR · HIT 문자열. 방향 명령 · STOP보다 뒤에 보낸다. */
+    private val controlChannel = Channel<String>(Channel.UNLIMITED)
 
     private val _lastResult = MutableStateFlow<CommandResult?>(null)
     val lastResult: StateFlow<CommandResult?> = _lastResult.asStateFlow()
@@ -49,7 +53,10 @@ class CaneCommandDispatcher @Inject constructor(
         // 연결이 끊기거나 인증이 풀리면 대기 중인 방향 명령을 버린다.
         scope.launch {
             bleManager.state.collect { state ->
-                if (state !is CaneConnectionState.Ready) directionChannel.tryReceive()
+                if (state !is CaneConnectionState.Ready) {
+                    directionChannel.tryReceive()
+                    while (controlChannel.tryReceive().isSuccess) Unit
+                }
             }
         }
     }
@@ -80,12 +87,29 @@ class CaneCommandDispatcher @Inject constructor(
                 sessionActive = false
                 enqueueStopLocked()
             } else {
-                directionChannel.trySend(command)
+                directionChannel.trySend(Direction(command, guidance.nextTurnKey))
             }
         }
     }
 
-    /** 길안내 종료 · 도착 · 서비스 종료. 직전 명령이 STOP이면 다시 보내지 않는다. */
+    /** 연결 중일 때만 보낸다. 앞서 넣은 STOP · 방향 명령 뒤에 나간다. */
+    fun sendControl(text: String) {
+        if (bleManager.isReady) controlChannel.trySend(text)
+    }
+
+    /**
+     * 도착: 방향 안내만 끝낸다.
+     * 간판 스캔 중이면 [sendStop]을 false로 줘서 뒤늦은 STOP이 스캔을 끊지 않게 한다.
+     */
+    fun finishGuidance(sendStop: Boolean) {
+        synchronized(policy) {
+            sessionActive = false
+            directionChannel.tryReceive()
+            if (sendStop && policy.claimStop()) enqueueStopLocked()
+        }
+    }
+
+    /** 길안내 종료 · 서비스 종료. 직전 명령이 STOP이면 다시 보내지 않는다. */
     fun endSession() {
         synchronized(policy) {
             sessionActive = false
@@ -104,11 +128,18 @@ class CaneCommandDispatcher @Inject constructor(
 
     private suspend fun sendLoop() {
         while (true) {
-            // select는 앞 절을 우선하므로 STOP이 먼저 처리된다.
-            var command = select {
-                stopChannel.onReceive { CaneCommand.STOP }
+            // select는 앞 절을 우선하므로 STOP → 방향 → 제어 순서로 처리된다.
+            val next: Any = select {
+                stopChannel.onReceive { Direction(CaneCommand.STOP, null) }
                 directionChannel.onReceive { it }
+                controlChannel.onReceive { it }
             }
+
+            if (next is String) {
+                if (bleManager.isReady) bleManager.writeControl(next)
+                continue
+            }
+            var direction = next as Direction
 
             val wait = CaneBleSpec.MIN_COMMAND_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastWriteAt)
             if (wait > 0) delay(wait)
@@ -116,35 +147,41 @@ class CaneCommandDispatcher @Inject constructor(
             // 대기 중 STOP이 오면 들고 있던 방향 명령(STOP 이전 것)은 버리고 STOP을 보낸다.
             // 방향 명령이 새로 오면 최신 명령으로 교체한다.
             // 들고 있는 명령이 STOP이면 그 뒤에 들어온 방향 명령은 다음 회차에 보낸다.
-            if (command != CaneCommand.STOP) {
+            if (direction.command != CaneCommand.STOP) {
                 if (stopChannel.tryReceive().isSuccess) {
-                    command = CaneCommand.STOP
+                    direction = Direction(CaneCommand.STOP, null)
                 } else {
-                    directionChannel.tryReceive().getOrNull()?.let { command = it }
+                    directionChannel.tryReceive().getOrNull()?.let { direction = it }
                 }
             }
 
             if (!bleManager.isReady) {
-                Log.d(TAG, "지팡이 미연결/미인증 → ${command.wire} 폐기")
+                Log.d(TAG, "지팡이 미연결/미인증 → ${direction.command.wire} 폐기")
                 continue
             }
-            send(command)
+            send(direction)
         }
     }
 
-    private suspend fun send(command: CaneCommand) {
+    private suspend fun send(direction: Direction) {
+        val command = direction.command
         val write = bleManager.writeCommand(command)
         lastWriteAt = SystemClock.elapsedRealtime()
 
-        val response = if (write is WriteResult.Success) {
-            delay(CaneBleSpec.COMMAND_READ_DELAY_MS)
-            bleManager.readResponse()
-        } else {
-            null
+        var response: CaneResponse? = null
+        if (write is WriteResult.Success) {
+            var retries = 0
+            do {
+                delay(CaneBleSpec.COMMAND_READ_DELAY_MS)
+                response = bleManager.readResponse()
+            } while (response == CaneResponse.Sent && retries++ < CaneBleSpec.COMMAND_RESPONSE_RETRIES)
         }
         Log.d(TAG, "${command.wire} → write=$write response=$response")
 
         if (response == CaneResponse.Locked) bleManager.onAuthExpired()
+        if (response == CaneResponse.Blocked) {
+            synchronized(policy) { policy.forget(command, direction.turnKey) }
+        }
         _lastResult.value = CommandResult(command, write, response, System.currentTimeMillis())
     }
 }

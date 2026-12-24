@@ -7,6 +7,7 @@ import javax.inject.Singleton
 @Singleton
 class NavigationConfig @Inject constructor() {
     @Volatile var sessionId: String = ""
+    @Volatile var targetText: String = ""
     @Volatile var steps: List<RouteStep> = emptyList()
     @Volatile var destinationLat: Double = 0.0
     @Volatile var destinationLng: Double = 0.0

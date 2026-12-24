@@ -1,5 +1,7 @@
 package com.aicane.app.ui.screen.destination
 
+import com.aicane.app.ui.component.AiCaneTextField
+import com.aicane.app.ocr.SignText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -42,6 +44,14 @@ fun DestinationListScreen(
     }
 
     val uiState by viewModel.uiState.collectAsState()
+
+    if (uiState.textPromptFor != null) {
+        TargetTextDialog(
+            onConfirm = viewModel::startWithText,
+            onSkip = viewModel::startWithoutText,
+            onDismiss = viewModel::dismissTextPrompt,
+        )
+    }
 
     uiState.destinationToDelete?.let { target ->
         DeleteConfirmDialog(
@@ -206,6 +216,38 @@ private fun DestinationCard(
             }
         }
     }
+}
+
+/** 저장된 간판 문구를 쓸 수 없을 때: 문구를 입력하거나 길안내만 계속한다. */
+@Composable
+private fun TargetTextDialog(onConfirm: (String) -> Unit, onSkip: () -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Canvas,
+        title = { Text(text = "간판 문구가 없어요", style = BodyMdStrong, color = Ink) },
+        text = {
+            Column {
+                Text(
+                    text = "간판을 확인하려면 한글 · 영문 · 숫자 두 글자 이상을 입력해 주세요.",
+                    style = BodySm,
+                    color = TextBody,
+                )
+                Spacer(Modifier.height(12.dp))
+                AiCaneTextField(value = text, onValueChange = { text = it }, label = "간판 문구")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text) }, enabled = SignText.isUsable(text)) {
+                Text(text = "저장하고 시작", style = BodySmStrong, color = Ink)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onSkip) {
+                Text(text = "길안내만 계속", style = BodySm, color = TextBody)
+            }
+        },
+    )
 }
 
 @Composable

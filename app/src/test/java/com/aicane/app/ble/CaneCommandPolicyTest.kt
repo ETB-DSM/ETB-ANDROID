@@ -33,10 +33,25 @@ class CaneCommandPolicyTest {
     }
 
     @Test
-    fun `평상시 직진은 보내지 않는다`() {
+    fun `출발 직진은 한 번만 보내고 평상시 직진은 보내지 않는다`() {
         val policy = CaneCommandPolicy()
+        assertEquals(CaneCommand.STRAIGHT, policy.decide(g(NavigationAction.STRAIGHT, key = null)))
         assertNull(policy.decide(g(NavigationAction.STRAIGHT, key = null)))
-        assertNull(policy.decide(g(NavigationAction.STRAIGHT, key = null)))
+    }
+
+    @Test
+    fun `출발이 회전 구간이면 나중에 직진을 보내지 않는다`() {
+        val policy = CaneCommandPolicy()
+        policy.decide(g(NavigationAction.PREPARE_LEFT))
+        assertNull(policy.decide(g(NavigationAction.STRAIGHT)))
+    }
+
+    @Test
+    fun `차단된 회전은 다시 판단한다`() {
+        val policy = CaneCommandPolicy()
+        assertEquals(CaneCommand.LEFT, policy.decide(g(NavigationAction.LEFT)))
+        policy.forget(CaneCommand.LEFT, turnA)
+        assertEquals(CaneCommand.LEFT, policy.decide(g(NavigationAction.LEFT)))
     }
 
     @Test
