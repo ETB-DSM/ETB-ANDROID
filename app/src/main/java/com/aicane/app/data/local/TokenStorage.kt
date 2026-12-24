@@ -1,6 +1,7 @@
 package com.aicane.app.data.local
 
 import android.content.Context
+import com.aicane.app.ble.CanePinStore
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -8,7 +9,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class TokenStorage @Inject constructor(@ApplicationContext context: Context) {
+class TokenStorage @Inject constructor(@ApplicationContext context: Context) : CanePinStore {
 
     private val prefs = EncryptedSharedPreferences.create(
         context,
@@ -45,6 +46,14 @@ class TokenStorage @Inject constructor(@ApplicationContext context: Context) {
         get() = prefs.getString(KEY_USER_EMAIL, null)
         set(value) = prefs.edit().putString(KEY_USER_EMAIL, value).apply()
 
+    override fun loadCanePin(address: String): String? =
+        prefs.getString(KEY_CANE_PIN, null).takeIf { prefs.getString(KEY_CANE_ADDRESS, null) == address }
+
+    override fun saveCanePin(address: String, pin: String) =
+        prefs.edit().putString(KEY_CANE_ADDRESS, address).putString(KEY_CANE_PIN, pin).apply()
+
+    override fun clearCanePin() = prefs.edit().remove(KEY_CANE_ADDRESS).remove(KEY_CANE_PIN).apply()
+
     fun clearAll() = prefs.edit().clear().apply()
 
     companion object {
@@ -53,6 +62,8 @@ class TokenStorage @Inject constructor(@ApplicationContext context: Context) {
         private const val KEY_USER_ID       = "user_id"
         private const val KEY_USER_NAME     = "user_name"
         private const val KEY_USER_EMAIL    = "user_email"
+        private const val KEY_CANE_ADDRESS  = "cane_address"
+        private const val KEY_CANE_PIN      = "cane_pin"
 
         /** 서버 기기 등록 시절 저장하던 키. 남아 있으면 init에서 지운다. */
         private const val KEY_DEVICE_ID_LEGACY = "device_id"

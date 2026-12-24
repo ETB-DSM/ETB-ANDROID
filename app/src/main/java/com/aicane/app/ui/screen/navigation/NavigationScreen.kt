@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +36,7 @@ import com.aicane.app.domain.model.TurnType
 import com.aicane.app.presentation.navigation.NavigationViewModel
 import com.aicane.app.ui.component.FullWidthPillButton
 import com.aicane.app.ui.component.PillButtonVariant
+import com.aicane.app.ui.component.SignStatusCard
 import com.aicane.app.ui.theme.*
 
 private val ErrorRed = Color(0xFFE53935)
@@ -45,6 +48,7 @@ fun NavigationScreen(
     destLng: Double,
     destRadius: Double,
     destName: String = "목적지",
+    targetText: String = "",
     onNavigateToCaneConnect: () -> Unit = {},
     viewModel: NavigationViewModel = hiltViewModel(),
 ) {
@@ -54,14 +58,14 @@ fun NavigationScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
-        if (isGranted) viewModel.startNavigation(sessionId, destLat, destLng, destRadius)
+        if (isGranted) viewModel.startNavigation(sessionId, destLat, destLng, destRadius, targetText)
     }
 
     LaunchedEffect(Unit) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
             == PackageManager.PERMISSION_GRANTED
         ) {
-            viewModel.startNavigation(sessionId, destLat, destLng, destRadius)
+            viewModel.startNavigation(sessionId, destLat, destLng, destRadius, targetText)
         } else {
             permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
         }
@@ -159,6 +163,7 @@ fun NavigationScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 24.dp, vertical = 24.dp),
                 ) {
+                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -187,6 +192,11 @@ fun NavigationScreen(
                         Text(text = "지팡이 응답", style = Caption, color = TextMute)
                         Spacer(Modifier.height(8.dp))
                         CaneResultRow(caneResult)
+                    }
+
+                    uiState.signState?.let { sign ->
+                        Spacer(Modifier.height(12.dp))
+                        SignStatusCard(state = sign, onRetry = viewModel::retrySignCheck)
                     }
 
                     if (uiState.caneState !is CaneConnectionState.Ready) {
@@ -221,7 +231,9 @@ fun NavigationScreen(
                         Text(text = uiState.errorMessage, style = BodySm, color = ErrorRed)
                     }
 
-                    Spacer(Modifier.weight(1f))
+                    }
+
+                    Spacer(Modifier.height(12.dp))
 
                     FullWidthPillButton(
                         text = "안내 종료",
@@ -292,7 +304,7 @@ private fun CaneResultRow(result: CommandResult) {
 @Composable
 private fun CaneBanner(state: CaneConnectionState, onClick: () -> Unit) {
     val (message, action) = when (state) {
-        is CaneConnectionState.Reconnecting   -> "지팡이 재연결 중… (${state.attempt}회)" to "보기 ›"
+        is CaneConnectionState.Reconnecting   -> "지팡이 연결이 끊겼습니다. 재연결 중… (${state.attempt}회)" to "보기 ›"
         is CaneConnectionState.AwaitingAuth   -> "지팡이 인증번호를 다시 입력해주세요" to "입력 ›"
         is CaneConnectionState.Authenticating -> "지팡이 인증 중…" to ""
         is CaneConnectionState.Connecting     -> "지팡이 연결 중…" to ""

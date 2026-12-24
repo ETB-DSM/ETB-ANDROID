@@ -75,15 +75,7 @@ object NetworkModule {
                 .build()
             chain.proceed(request)
         }
-        .addInterceptor(
-            HttpLoggingInterceptor().apply {
-                level = if (BuildConfig.DEBUG) {
-                    HttpLoggingInterceptor.Level.BODY
-                } else {
-                    HttpLoggingInterceptor.Level.NONE
-                }
-            }
-        )
+        // 요청 본문(좌표)과 appKey 헤더가 로그에 남으므로 HTTP 로그를 붙이지 않는다.
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)

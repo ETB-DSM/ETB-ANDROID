@@ -9,6 +9,8 @@ object CaneBleSpec {
     val CHARACTERISTIC_UUID: UUID = UUID.fromString("ac220002-b245-4530-9ca0-40b79f143002")
     /** 충격(넘어짐) 상태. Notify 지원 여부는 properties로 판단한다. */
     val IMPACT_CHARACTERISTIC_UUID: UUID = UUID.fromString("ac220005-b245-4530-9ca0-40b79f143002")
+    /** 간판 OCR 결과(UTF-8 JSON, 암호화 Read). 없으면 간판 확인 미지원 지팡이. */
+    val OCR_CHARACTERISTIC_UUID: UUID = UUID.fromString("ac220004-b245-4530-9ca0-40b79f143002")
     /** Client Characteristic Configuration Descriptor */
     val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
@@ -23,11 +25,21 @@ object CaneBleSpec {
     const val AUTH_READ_DELAY_MS = 300L
     const val COMMAND_READ_DELAY_MS = 300L
 
+    /** 저장한 PIN으로 자동 인증할 때 전송 오류 재시도. */
+    const val AUTO_AUTH_ATTEMPTS = 3
+    const val AUTO_AUTH_RETRY_MS = 1_000L
+
     /** 방향 명령 최소 전송 간격. */
     const val MIN_COMMAND_INTERVAL_MS = 450L
 
     /** 충격 Characteristic이 Notify를 지원하지 않을 때의 Read 폴링 간격. */
     const val IMPACT_POLL_INTERVAL_MS = 1_000L
+
+    /** 스캔 중 OCR 결과 Read 간격. */
+    const val OCR_POLL_INTERVAL_MS = 1_500L
+
+    /** `SENT` 응답이 결과로 바뀌기를 기다리며 다시 읽는 최대 횟수. */
+    const val COMMAND_RESPONSE_RETRIES = 3
 
     /** 예기치 않은 연결 끊김 시 재연결 대기 시간(회차별). */
     val RECONNECT_BACKOFF_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L)

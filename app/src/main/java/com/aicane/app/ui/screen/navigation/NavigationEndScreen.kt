@@ -11,7 +11,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aicane.app.domain.model.NavigationEndOutcome
+import com.aicane.app.ocr.SignState
 import com.aicane.app.ui.component.FullWidthPillButton
+import com.aicane.app.ui.component.SignStatusCard
 import com.aicane.app.ui.theme.*
 
 @Composable
@@ -19,6 +21,10 @@ fun NavigationEndScreen(
     onHome: () -> Unit,
     outcome: NavigationEndOutcome = NavigationEndOutcome.ARRIVED,
     destination: String = "목적지",
+    signState: SignState? = null,
+    onRetrySignCheck: () -> Unit = {},
+    caneReady: Boolean = true,
+    onNavigateToCaneConnect: () -> Unit = {},
 ) {
     val headline = when (outcome) {
         NavigationEndOutcome.ARRIVED  -> "도착했어요!"
@@ -63,6 +69,15 @@ fun NavigationEndScreen(
             color = TextBody,
             textAlign = TextAlign.Center,
         )
+
+        if (outcome == NavigationEndOutcome.ARRIVED && signState != null) {
+            Spacer(Modifier.height(24.dp))
+            SignStatusCard(state = signState, onRetry = onRetrySignCheck)
+            if (!caneReady) {
+                Spacer(Modifier.height(12.dp))
+                FullWidthPillButton(text = "지팡이 연결", onClick = onNavigateToCaneConnect)
+            }
+        }
 
         Spacer(Modifier.height(48.dp))
 

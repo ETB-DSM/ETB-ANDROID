@@ -22,7 +22,7 @@ sealed class Screen(val route: String) {
         }
     }
     data object Navigation      : Screen(
-        "navigation?sessionId={sessionId}&destLat={destLat}&destLng={destLng}&destRadius={destRadius}&destName={destName}"
+        "navigation?sessionId={sessionId}&destLat={destLat}&destLng={destLng}&destRadius={destRadius}&destName={destName}&targetText={targetText}"
     ) {
         fun createRoute(
             sessionId: String,
@@ -30,12 +30,14 @@ sealed class Screen(val route: String) {
             destLng: Double,
             destRadius: Double,
             destName: String,
+            targetText: String,
         ) = "navigation" +
             "?sessionId=$sessionId" +
             "&destLat=${destLat.toFloat()}" +
             "&destLng=${destLng.toFloat()}" +
             "&destRadius=${destRadius.toFloat()}" +
-            "&destName=${android.net.Uri.encode(destName)}"
+            "&destName=${android.net.Uri.encode(destName)}" +
+            "&targetText=${android.net.Uri.encode(targetText)}"
     }
     data object NavigationEnd   : Screen("navigation_end?outcome={outcome}&destName={destName}") {
         fun createRoute(outcome: String, destName: String) =

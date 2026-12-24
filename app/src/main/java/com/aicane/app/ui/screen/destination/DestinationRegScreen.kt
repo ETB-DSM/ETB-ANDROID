@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.aicane.app.ocr.SignText
 import com.aicane.app.presentation.destination.DestinationRegViewModel
 import com.aicane.app.ui.component.AiCaneTextField
 import com.aicane.app.ui.component.BackButton
@@ -134,7 +135,11 @@ fun DestinationRegScreen(
                 onValueChange = { targetText = it },
                 label = "인식할 텍스트",
                 placeholder = "예: 강남역 2번 출구",
-                caption = "Orange Pi가 목적지 도착을 판단할 때 사용하는 문자입니다.",
+                caption = if (targetText.isNotBlank() && !SignText.isUsable(targetText)) {
+                    "한글 · 영문 · 숫자 두 글자 미만이면 간판 확인 없이 길안내만 제공해요."
+                } else {
+                    "목적지 근처에서 지팡이가 간판에서 찾을 글자입니다."
+                },
             )
 
             Spacer(Modifier.height(16.dp))

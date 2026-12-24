@@ -30,8 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -47,12 +45,13 @@ private const val STATUS_LINK_LOST = -1
  *
  * 스레드 모델: 연결 상태와 GATT 핸들은 전용 단일 스레드([dispatcher])에서만 변경한다.
  * GATT 콜백(바인더 스레드)은 [scope]로 넘겨 직렬화하고, Write/Read 완료만 [CompletableDeferred]로 직접 전달한다.
- * Android GATT는 한 번에 한 작업만 가능하므로 Write/Read는 [opMutex]로 직렬화한다.
+ * Android GATT는 한 번에 한 작업만 가능하므로 Write/Read는 [opLock]로 직렬화한다.
  */
 @SuppressLint("MissingPermission") // 모든 진입점에서 BlePermissions로 확인하고 SecurityException을 잡는다.
 @Singleton
 class CaneBleManager @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val pinStore: CanePinStore,
 ) {
     private val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "cane-ble") }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -81,6 +80,11 @@ class CaneBleManager @Inject constructor(
     val isBluetoothEnabled: Boolean get() = adapter?.isEnabled == true
     val isReady: Boolean get() = _state.value is CaneConnectionState.Ready
 
+    /** 연결된 지팡이가 간판 OCR 결과를 제공하는지. */
+    val supportsOcr: Boolean
+        get() = gatt?.getService(CaneBleSpec.SERVICE_UUID)
+            ?.getCharacteristic(CaneBleSpec.OCR_CHARACTERISTIC_UUID) != null
+
     // ---- 아래 필드는 dispatcher 스레드에서만 변경 ----
     /** GATT 콜백(바인더 스레드)에서 현재 연결의 콜백인지 비교하므로 @Volatile */
     @Volatile private var gatt: BluetoothGatt? = null
@@ -98,7 +102,7 @@ class CaneBleManager @Inject constructor(
     private var gattCacheRefreshed = false
 
     // ---- GATT 작업 ----
-    private val opMutex = Mutex()
+    private val opLock = PriorityLock()
     @Volatile private var pendingWrite: CompletableDeferred<Int>? = null
     @Volatile private var expectedRead = CaneBleSpec.CHARACTERISTIC_UUID
     @Volatile private var pendingRead: CompletableDeferred<ReadOutcome>? = null
@@ -210,6 +214,7 @@ class CaneBleManager @Inject constructor(
     fun disconnect() {
         scope.launch {
             userRequestedDisconnect = true
+            pinStore.clearCanePin()
             cancelReconnect()
             stopScanInternal()
             closeGatt()
@@ -226,6 +231,7 @@ class CaneBleManager @Inject constructor(
             // 같은 연결에서 재인증해도 이전 LOCKED가 다시 처리되지 않도록 비운다. Notify 구독(CCCD)은 연결 동안 유지된다.
             _impact.value = null
             _state.value = CaneConnectionState.AwaitingAuth(ready.device, AuthReason.EXPIRED)
+            authenticateWithStoredPin(ready.device)
         }
     }
 
@@ -344,18 +350,20 @@ class CaneBleManager @Inject constructor(
         val device = currentDevice ?: return
         val service = if (status == BluetoothGatt.GATT_SUCCESS) g.getService(CaneBleSpec.SERVICE_UUID) else null
         val ch = service?.getCharacteristic(CaneBleSpec.CHARACTERISTIC_UUID)
-        if (ch != null && service.getCharacteristic(CaneBleSpec.IMPACT_CHARACTERISTIC_UUID) == null) {
-            // 안드로이드는 이전에 연결한 기기의 GATT 목록을 캐시한다. 임베디드에 나중에 추가된 충격 Characteristic이
+        val missingImpact = service?.getCharacteristic(CaneBleSpec.IMPACT_CHARACTERISTIC_UUID) == null
+        val missingOcr = service?.getCharacteristic(CaneBleSpec.OCR_CHARACTERISTIC_UUID) == null
+        if (ch != null && (missingImpact || missingOcr)) {
+            // 안드로이드는 이전에 연결한 기기의 GATT 목록을 캐시한다. 임베디드에 나중에 추가된 충격 · OCR Characteristic이
             // 캐시 때문에 보이지 않으면 Notify 구독도 Read 폴링도 시작되지 않는다 → 연결당 한 번 캐시를 비우고 다시 탐색한다.
             // 연결 시간 제한(connectTimeoutJob)은 재탐색이 끝날 때까지 유지한다.
             if (!gattCacheRefreshed) {
                 gattCacheRefreshed = true
                 if (refreshGattCache(g) && runCatching { g.discoverServices() }.getOrDefault(false)) {
-                    Log.i(TAG, "충격 Characteristic 없음 → GATT 캐시 갱신 후 재탐색")
+                    Log.i(TAG, "충격 · OCR Characteristic 없음 → GATT 캐시 갱신 후 재탐색")
                     return
                 }
             }
-            Log.w(TAG, "충격 Characteristic 없음 (캐시 갱신 후에도) → SOS 수신 불가")
+            if (missingImpact) Log.w(TAG, "충격 Characteristic 없음 (캐시 갱신 후에도) → SOS 수신 불가")
         }
         connectTimeoutJob?.cancel()
         connectTimeoutJob = null
@@ -373,6 +381,19 @@ class CaneBleManager @Inject constructor(
         val reason = if (attempt != null) AuthReason.RECONNECTED else AuthReason.FIRST
         _state.value = CaneConnectionState.AwaitingAuth(device, reason)
         attempt?.complete(true)
+        authenticateWithStoredPin(device)
+    }
+
+    /** 저장한 PIN이 있으면 사용자 입력 없이 인증한다. 화면이 잠긴 채 재연결돼도 SOS를 다시 받기 위함. */
+    private fun authenticateWithStoredPin(device: ScannedCane) {
+        val pin = pinStore.loadCanePin(device.address) ?: return
+        scope.launch {
+            // 일시적인 전송 오류만 다시 시도한다. 틀린 번호 · 연결 끊김이면 멈춘다.
+            repeat(CaneBleSpec.AUTO_AUTH_ATTEMPTS) {
+                if (authenticate(pin) != AuthResult.ERROR) return@launch
+                delay(CaneBleSpec.AUTO_AUTH_RETRY_MS)
+            }
+        }
     }
 
     /**
@@ -442,10 +463,12 @@ class CaneBleManager @Inject constructor(
         if (_state.value !is CaneConnectionState.Authenticating) return@withContext AuthResult.NOT_CONNECTED
         when (response) {
             CaneResponse.Ready -> {
+                pinStore.saveCanePin(awaiting.device.address, code)
                 _state.value = CaneConnectionState.Ready(awaiting.device)
                 AuthResult.SUCCESS
             }
             CaneResponse.Locked -> {
+                pinStore.clearCanePin()
                 _state.value = CaneConnectionState.AwaitingAuth(awaiting.device, AuthReason.WRONG_CODE)
                 AuthResult.WRONG_CODE
             }
@@ -459,10 +482,19 @@ class CaneBleManager @Inject constructor(
     /** BLE 쓰기 성공 여부만 반환한다. 지팡이 처리 결과는 [readResponse]로 확인한다. */
     suspend fun writeCommand(command: CaneCommand): WriteResult = write(command.wire)
 
+    /** 방향 명령이 아닌 제어 문자열(OCR · HIT). */
+    suspend fun writeControl(text: String): WriteResult = write(text)
+
+    /** 간판 OCR 결과 원문. 다른 GATT 작업이 기다리면 뒤로 미룬다. 실패하면 null. */
+    suspend fun readOcr(): String? {
+        if (!isReady) return null
+        return readText(CaneBleSpec.OCR_CHARACTERISTIC_UUID, background = true)
+    }
+
     private suspend fun write(text: String): WriteResult = withContext(dispatcher) {
         val bytes = text.toByteArray(Charsets.UTF_8)
         if (bytes.size > CaneBleSpec.MAX_PAYLOAD_BYTES) return@withContext WriteResult.Failure(null)
-        opMutex.withLock {
+        opLock.withLock {
             val g = gatt
             val ch = characteristic
             if (g == null || ch == null) return@withLock WriteResult.Failure(null)
@@ -509,7 +541,7 @@ class CaneBleManager @Inject constructor(
      */
     suspend fun enableImpactNotify(): Boolean = withContext(dispatcher) {
         if (!isReady) return@withContext false
-        opMutex.withLock {
+        opLock.withLock {
             if (impactNotifying) return@withLock true
             val g = gatt ?: return@withLock false
             val ch = g.getService(CaneBleSpec.SERVICE_UUID)
@@ -566,8 +598,8 @@ class CaneBleManager @Inject constructor(
         }
     }
 
-    private suspend fun readText(id: UUID): String? = withContext(dispatcher) {
-        opMutex.withLock {
+    private suspend fun readText(id: UUID, background: Boolean = false): String? = withContext(dispatcher) {
+        opLock.withLock(background) {
             val g = gatt ?: return@withLock null
             val ch = g.getService(CaneBleSpec.SERVICE_UUID)?.getCharacteristic(id)
                 ?: return@withLock null
