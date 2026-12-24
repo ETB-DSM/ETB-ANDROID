@@ -75,7 +75,7 @@ class CaneService : Service() {
         startForegroundCompat()
         when (intent?.action) {
             ACTION_DISMISS -> sos.dismiss(intent.getStringExtra(EXTRA_EVENT).orEmpty())
-            ACTION_CONFIRM -> if (intent.getStringExtra(EXTRA_EVENT) == sos.alert) sos.confirm()
+            ACTION_CONFIRM -> sos.confirm(intent.getStringExtra(EXTRA_EVENT).orEmpty())
         }
         return START_NOT_STICKY
     }
@@ -110,7 +110,6 @@ class CaneService : Service() {
     /** 충격 알림을 잠금 화면에도 띄우고, 거기서 취소 · 전송할 수 있게 한다. */
     private suspend fun watchAlert() {
         var shown = ""
-        var announced = ""
         snapshotFlow { listOf(sos.alert, sos.seconds, sos.busy, sos.result) }
             .distinctUntilChanged()
             .collect {
@@ -123,7 +122,6 @@ class CaneService : Service() {
                     // 새 충격이면 이전 알림을 지워 소리 · 진동이 다시 울리게 한다 (setOnlyAlertOnce).
                     notifications.cancel(ID_ALERT)
                     shown = sos.alert
-                    announced = ""
                 }
                 val test = sos.alert.startsWith("TEST:")
                 val text = when {
@@ -142,10 +140,6 @@ class CaneService : Service() {
                         .addAction(0, if (test) "테스트 확인" else "SOS 보내기", action(ACTION_CONFIRM, sos.alert))
                 }
                 notifications.notify(ID_ALERT, builder.build())
-                if (sos.result.isNotEmpty() && sos.result != announced) {
-                    announced = sos.result
-                    announcer.speak(sos.result)
-                }
             }
     }
 

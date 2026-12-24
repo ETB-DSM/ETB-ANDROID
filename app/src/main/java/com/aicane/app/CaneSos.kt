@@ -203,7 +203,7 @@ class CaneSos @Inject constructor(
     private fun tick() {
         if (seconds > 0 && alert.isNotEmpty() && !busy && result.isEmpty()) {
             seconds = ((deadline - SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0L).toInt()
-            if (seconds == 0 && (armed || alert.startsWith("TEST:"))) confirm(automatic = true)
+            if (seconds == 0 && (armed || alert.startsWith("TEST:"))) confirm(alert, automatic = true)
         }
     }
 
@@ -228,11 +228,13 @@ class CaneSos @Inject constructor(
         }
     }?.takeIf { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos in 0L..30_000_000_000L }
 
-    fun confirm(automatic: Boolean = false) {
-        if (busy || result.isNotEmpty() || alert.isEmpty()) return
+    /** [event]는 사용자가 보고 누른 알림. 그 사이 새 충격으로 바뀌었으면 무시한다. */
+    fun confirm(event: String, automatic: Boolean = false) {
+        if (event != alert || busy || result.isNotEmpty() || alert.isEmpty()) return
         seconds = 0
         if (alert.startsWith("TEST:")) {
             result = "테스트 완료. 위치 조회, 서버 전송, 보호자 알림 없음."
+            announcer.speak(result)
             return
         }
         if (!alert.startsWith("FALL:")) return
@@ -261,6 +263,8 @@ class CaneSos @Inject constructor(
             } catch (e: Exception) {
                 result = sosFailureMessage(e)
             } finally {
+                // busy가 풀리면 대기하던 새 충격이 결과를 바로 덮을 수 있으므로 먼저 읽어 준다.
+                announcer.speak(result)
                 busy = false
             }
         }
@@ -302,7 +306,7 @@ fun SosDialog(sos: CaneSos) {
             }
         },
         confirmButton = {
-            if (!sos.busy && sos.result.isEmpty()) Button(onClick = { sos.confirm() }) {
+            if (!sos.busy && sos.result.isEmpty()) Button(onClick = { sos.confirm(event) }) {
                 Text(if (test) "테스트 확인" else "SOS 보내기")
             }
         },
